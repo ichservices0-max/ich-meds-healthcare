@@ -45,18 +45,20 @@ export default function NotificationsPage() {
       .finally(() => setIsLoading(false))
   }, [])
 
-  async function markRead(id: string) {
-    setNotifications((prev) => prev.map((n) => n._id === id ? { ...n, isRead: true } : n))
-    try { await notificationsApi.markRead(id) } catch { /* demo */ }
+  async function markRead(id?: string) {
+    if (!id) return
+    setNotifications((prev) => prev.map((n) => (n.id === id || n._id === id) ? { ...n, isRead: true } : n))
+    try { await notificationsApi.markRead(id) } catch { /* ignore */ }
   }
 
   async function markAllRead() {
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })))
-    try { await notificationsApi.markAllRead() } catch { /* demo */ }
+    try { await notificationsApi.markAllRead() } catch { /* ignore */ }
   }
 
-  function deleteNotification(id: string) {
-    setNotifications((prev) => prev.filter((n) => n._id !== id))
+  function deleteNotification(id?: string) {
+    if (!id) return
+    setNotifications((prev) => prev.filter((n) => n.id !== id && n._id !== id))
   }
 
   const unreadCount = notifications.filter((n) => !n.isRead).length
@@ -129,7 +131,7 @@ export default function NotificationsPage() {
                   className={`premium-card p-5 flex items-start gap-4 transition-all cursor-pointer group ${
                     !notif.isRead ? 'border-primary-200 bg-primary-50/40 shadow-sm' : 'hover:border-ink-200 hover:bg-ink-50/50'
                   }`}
-                  onClick={() => !notif.isRead && markRead(notif._id)}
+                  onClick={() => !notif.isRead && markRead(notif.id || notif._id)}
                 >
                   {/* Icon */}
                   <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 ${meta.bg}`}>
@@ -147,14 +149,14 @@ export default function NotificationsPage() {
                       </p>
                       <span className="text-[11px] font-medium text-ink-400 shrink-0 uppercase tracking-wider">{relativeTime(notif.createdAt)}</span>
                     </div>
-                    <p className={`text-sm mt-1 leading-relaxed ${notif.isRead ? 'text-ink-500' : 'text-ink-600 font-medium'}`}>{notif.message}</p>
+                    <p className={`text-sm mt-1 leading-relaxed ${notif.isRead ? 'text-ink-500' : 'text-ink-600 font-medium'}`}>{notif.body || notif.message}</p>
                   </div>
 
                   {/* Actions */}
                   <div className="flex items-center gap-2 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
                     {!notif.isRead && (
                       <button
-                        onClick={(e) => { e.stopPropagation(); markRead(notif._id) }}
+                        onClick={(e) => { e.stopPropagation(); markRead(notif.id || notif._id) }}
                         className="w-8 h-8 bg-white border border-emerald-100 hover:bg-emerald-50 hover:border-emerald-200 rounded-xl flex items-center justify-center text-emerald-500 transition-all shadow-sm"
                         title="Mark as read"
                       >
@@ -162,7 +164,7 @@ export default function NotificationsPage() {
                       </button>
                     )}
                     <button
-                      onClick={(e) => { e.stopPropagation(); deleteNotification(notif._id) }}
+                      onClick={(e) => { e.stopPropagation(); deleteNotification(notif.id || notif._id) }}
                       className="w-8 h-8 bg-white border border-red-100 hover:bg-red-50 hover:border-red-200 rounded-xl flex items-center justify-center text-red-500 transition-all shadow-sm"
                       title="Delete"
                     >

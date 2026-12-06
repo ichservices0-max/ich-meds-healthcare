@@ -37,6 +37,7 @@ describe('PayU Integration Tests', () => {
   const key = 'TEST_KEY';
 
   beforeAll(() => {
+    process.env.PAYU_ENV = 'production';
     process.env.PAYU_SALT = salt;
     process.env.PAYU_KEY = key;
   });

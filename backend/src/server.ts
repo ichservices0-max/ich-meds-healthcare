@@ -1,4 +1,4 @@
-import 'dotenv/config';
+﻿import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import http from 'http';
@@ -23,19 +23,20 @@ import doctorMessagesRoutes from './routes/doctorMessages';
 import precheckRoutes from './routes/precheck';
 import adminRoutes from './routes/admin';
 import paymentRoutes from './routes/payment';
+import registrationPaymentRoutes from './routes/registrationPayment';
 import prisma from './lib/prisma';
 
-// ─── Express App ──────────────────────────────────────────────────────────────
+// â”€â”€â”€ Express App â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const app = express();
 import helmet from 'helmet';
 
-// ─── Security Headers (Helmet) ────────────────────────────────────────────────
+// â”€â”€â”€ Security Headers (Helmet) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.use(helmet({
   crossOriginResourcePolicy: { policy: "cross-origin" }, // Allow cross-origin resources for WebRTC/APIs
   contentSecurityPolicy: false, // CSP disabled to not interfere with Firebase Auth / Agora WebRTC if not configured perfectly
 }));
 
-// ─── CORS ─────────────────────────────────────────────────────────────────────
+// â”€â”€â”€ CORS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const allowedOrigins = (process.env.FRONTEND_URL ?? 'http://localhost:3000,https://frontend-kappa-liard-40.vercel.app')
   .split(',')
   .map((o) => o.trim());
@@ -48,12 +49,12 @@ app.use(
       if (
         allowedOrigins.includes(origin) ||
         origin.endsWith('.vercel.app') ||
-        origin.includes('localhost') ||
-        origin.includes('loca.lt')
+        origin.endsWith('ichmeds.in') ||
+        origin.includes('localhost')
       ) {
         callback(null, true);
       } else {
-        callback(null, true); // Allow custom domains
+        callback(new Error(`CORS policy: Origin ${origin} not allowed`));
       }
     },
     credentials: true,
@@ -62,15 +63,15 @@ app.use(
   }),
 );
 
-// ─── Body Parsers ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ Body Parsers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// ─── Static Files ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ Static Files â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const uploadsPath = path.resolve(__dirname, '../uploads');
 app.use('/uploads', express.static(uploadsPath));
 
-// ─── Health & Debug Check ───────────────────────────────────────────────────
+// â”€â”€â”€ Health & Debug Check â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.get(['/health', '/api/health'], (_req, res) => {
   res.status(200).json({
     status: 'ok',
@@ -99,10 +100,10 @@ app.get(['/debug', '/api/debug'], async (_req, res) => {
   }
 });
 
-// ─── Trust Proxy (Vercel / Reverse Proxy support) ─────────────────────────────
+// â”€â”€â”€ Trust Proxy (Vercel / Reverse Proxy support) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.set('trust proxy', 1);
 
-// ─── API Routes (Mounted on both /api/* and /* for full Vercel compatibility) ──
+// â”€â”€â”€ API Routes (Mounted on both /api/* and /* for full Vercel compatibility) â”€â”€
 const mount = (routePath: string, ...handlers: any[]) => {
   app.use(`/api${routePath}`, ...handlers);
   app.use(routePath, ...handlers);
@@ -131,13 +132,15 @@ mount('/precheck', precheckRoutes);
 
 // Payment routes
 mount('/payment', paymentRoutes);
+mount('/registration-payment', registrationPaymentRoutes);
+app.use('/r', registrationPaymentRoutes);
 
-// ─── 404 Handler ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ 404 Handler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.use((_req, res) => {
   res.status(404).json({ error: 'Route not found.' });
 });
 
-// ─── Global Error Handler ─────────────────────────────────────────────────────
+// â”€â”€â”€ Global Error Handler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.use(
   (
     err: Error,
@@ -150,7 +153,7 @@ app.use(
   },
 );
 
-// ─── HTTP Server + Socket.io (Standalone mode only) ──────────────────────────
+// â”€â”€â”€ HTTP Server + Socket.io (Standalone mode only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 if (!process.env.VERCEL) {
   const httpServer = http.createServer(app);
   setupSocket(httpServer);
@@ -164,3 +167,4 @@ if (!process.env.VERCEL) {
 }
 
 export default app;
+

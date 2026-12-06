@@ -4,9 +4,8 @@ import { useDoctorAuth } from '@/contexts/DoctorAuthContext';
 import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { motion } from 'framer-motion';
-import { FiChevronLeft, FiChevronRight, FiPlus, FiX, FiClock, FiUsers, FiCheckCircle } from 'react-icons/fi';
+import { FiChevronLeft, FiChevronRight, FiPlus, FiX, FiClock, FiUsers } from 'react-icons/fi';
 import { DoctorSession } from '@/lib/api';
-import { isSameCalendarDay, formatDateToYYYYMMDD } from '@/lib/dateUtils';
 
 function getDaysInMonth(year: number, month: number) {
   return new Date(year, month + 1, 0).getDate();
@@ -34,8 +33,6 @@ export default function DoctorCalendar() {
     maxTokens: '20'
   });
   const [isSaving, setIsSaving] = useState(false);
-  const [formError, setFormError] = useState<{ title: string; message: string } | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (doctor) fetchSessions();
@@ -45,7 +42,7 @@ export default function DoctorCalendar() {
     try {
       const token = localStorage.getItem('doctorToken');
       const res = await axios.get(
-        `${process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in'}/api/doctor/appointments/sessions`,
+        `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/doctor/appointments/sessions`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       setSessions(res.data || []);
@@ -70,33 +67,31 @@ export default function DoctorCalendar() {
   const daysInMonth = getDaysInMonth(currentYear, currentMonth);
   const firstDay = getFirstDayOfMonth(currentYear, currentMonth);
 
-  // Filter sessions using normalized calendar day comparison
   const selectedDateSessions = sessions.filter(s => {
     if (!selectedDate) return false;
-    return isSameCalendarDay(s.date, currentYear, currentMonth, selectedDate);
+    const [year, month, day] = s.date.split('T')[0].split('-');
+    return parseInt(day) === selectedDate && parseInt(month) - 1 === currentMonth && parseInt(year) === currentYear;
   });
 
-  const existingSessionTypes = selectedDateSessions.map(s => s.sessionType);
-
   const addSession = async () => {
-    if (!selectedDate || isSaving) return;
-    setFormError(null);
-    setSuccessMessage(null);
+    if (!selectedDate) return;
     setIsSaving(true);
     
+    // YYYY-MM-DD format
     const targetDate = new Date(currentYear, currentMonth, selectedDate);
+    
     if (targetDate < new Date(today.setHours(0,0,0,0))) {
       alert("Cannot add a session in the past");
       setIsSaving(false);
       return;
     }
 
-    const dateStr = formatDateToYYYYMMDD(currentYear, currentMonth, selectedDate);
+    const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(selectedDate).padStart(2, '0')}`;
 
     try {
       const token = localStorage.getItem('doctorToken');
-      const res = await axios.post(
-        `${process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in'}/api/doctor/appointments/sessions`,
+      await axios.post(
+        `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/doctor/appointments/sessions`,
         { 
           date: dateStr, 
           sessionType: newSession.sessionType,
@@ -106,51 +101,11 @@ export default function DoctorCalendar() {
         },
         { headers: { Authorization: `Bearer ${token}` } }
       );
-
-      // On 201 Created
-      const created = res.data;
-      if (created) {
-        setSessions(prev => {
-          const filtered = prev.filter(s => s.id !== created.id);
-          return [...filtered, created];
-        });
-      }
-      setSuccessMessage('Session created successfully.');
-      setShowAddSession(false);
       fetchSessions();
+      setShowAddSession(false);
     } catch (err: any) {
-      console.error('Add session error:', err);
-      if (err.response?.status === 409) {
-        // If existingSession is returned in 409 response, add it to list so it is immediately visible
-        const existing = err.response?.data?.existingSession;
-        if (existing) {
-          setSessions(prev => {
-            const exists = prev.some(s => s.id === existing.id);
-            if (!exists) return [...prev, existing];
-            return prev;
-          });
-        }
-        setFormError({
-          title: 'Session already exists',
-          message: err.response?.data?.error || 'A session already exists for this date and session type.'
-        });
-        fetchSessions();
-      } else if (err.response?.status === 400) {
-        setFormError({
-          title: 'Validation Error',
-          message: err.response?.data?.error || 'Missing or invalid fields.'
-        });
-      } else if (err.response?.status === 401) {
-        setFormError({
-          title: 'Session Expired',
-          message: 'Your doctor session has expired. Please log in again.'
-        });
-      } else {
-        setFormError({
-          title: 'Server Error',
-          message: err.response?.data?.error || 'Server error adding session. Please try again.'
-        });
-      }
+      console.error(err);
+      alert(err.response?.data?.error || "Error adding session");
     } finally {
       setIsSaving(false);
     }
@@ -199,16 +154,12 @@ export default function DoctorCalendar() {
                 const isSelected = selectedDate === day;
                 const past = isPastDate(day);
                 const todayFlag = isToday(day);
-                const hasSession = sessions.some(s => isSameCalendarDay(s.date, currentYear, currentMonth, day));
+                const hasSession = sessions.some(s => new Date(s.date).getDate() === day && new Date(s.date).getMonth() === currentMonth);
                 
                 return (
                   <button key={day}
                     disabled={past}
-                    onClick={() => {
-                      setSelectedDate(day);
-                      setSuccessMessage(null);
-                      setFormError(null);
-                    }}
+                    onClick={() => setSelectedDate(day)}
                     className={`aspect-square flex flex-col items-center justify-center text-sm transition-all rounded-xl relative w-full
                       ${isSelected ? 'bg-primary-600 text-white shadow-lg shadow-primary-500/30 font-bold scale-105' :
                       past ? 'bg-surface-50 text-surface-300 cursor-not-allowed' :
@@ -236,13 +187,6 @@ export default function DoctorCalendar() {
             </div>
 
             <div className="p-6 space-y-4 flex-1 bg-white">
-              {successMessage && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2">
-                  <FiCheckCircle className="text-emerald-600 shrink-0" size={16} />
-                  <span className="font-semibold">{successMessage}</span>
-                </div>
-              )}
-
               {!selectedDate ? (
                 <p className="text-sm text-ink-400 text-center py-8">Click a date to manage sessions</p>
               ) : (
@@ -272,56 +216,24 @@ export default function DoctorCalendar() {
                   )}
 
                   {!showAddSession ? (
-                    <button onClick={() => {
-                      setShowAddSession(true);
-                      setFormError(null);
-                      if (existingSessionTypes.includes('MORNING') && !existingSessionTypes.includes('EVENING')) {
-                        setNewSession(s => ({ ...s, sessionType: 'EVENING', startTime: '05:00 PM', endTime: '08:00 PM' }));
-                      } else {
-                        setNewSession(s => ({ ...s, sessionType: 'MORNING', startTime: '10:00 AM', endTime: '01:00 PM' }));
-                      }
-                    }}
+                    <button onClick={() => setShowAddSession(true)}
                       className="w-full py-3.5 border-2 border-dashed border-surface-200 text-ink-500 rounded-2xl text-sm font-semibold hover:border-primary-400 hover:text-primary-600 hover:bg-primary-50 transition-all flex items-center justify-center space-x-2">
                       <FiPlus size={18} />
                       <span>Create Session</span>
                     </button>
                   ) : (
                     <div className="border border-primary-200 rounded-2xl p-5 bg-primary-50 space-y-4">
-                      <div className="flex justify-between items-center">
-                        <p className="text-sm font-bold text-ink-700">New Token Session</p>
-                        <button onClick={() => { setShowAddSession(false); setFormError(null); }} className="text-ink-400 hover:text-ink-600 p-1">
-                          <FiX size={16} />
-                        </button>
-                      </div>
-
-                      {formError && (
-                        <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 space-y-0.5">
-                          <p className="font-bold text-red-800">{formError.title}</p>
-                          <p>{formError.message}</p>
-                        </div>
-                      )}
+                      <p className="text-sm font-bold text-ink-700">New Token Session</p>
                       
                       <div className="space-y-3">
                         <div>
                           <label className="text-xs font-semibold text-ink-500 mb-1.5 block">Session Type</label>
                           <select value={newSession.sessionType}
-                            onChange={(e) => {
-                              setNewSession({...newSession, sessionType: e.target.value});
-                              setFormError(null);
-                            }}
+                            onChange={(e) => setNewSession({...newSession, sessionType: e.target.value})}
                             className="w-full px-3 py-2 rounded-xl border border-surface-200 bg-white text-ink-700 text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
-                            <option value="MORNING">
-                              Morning Session {existingSessionTypes.includes('MORNING') ? '(Already scheduled)' : ''}
-                            </option>
-                            <option value="EVENING">
-                              Evening Session {existingSessionTypes.includes('EVENING') ? '(Already scheduled)' : ''}
-                            </option>
+                            <option value="MORNING">Morning Session</option>
+                            <option value="EVENING">Evening Session</option>
                           </select>
-                          {existingSessionTypes.includes(newSession.sessionType) && (
-                            <p className="text-[11px] text-amber-600 font-medium mt-1">
-                              A {newSession.sessionType.toLowerCase()} session already exists for this date.
-                            </p>
-                          )}
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                           <div>
@@ -346,8 +258,8 @@ export default function DoctorCalendar() {
                       </div>
 
                       <div className="flex space-x-3 pt-2">
-                        <button onClick={() => { setShowAddSession(false); setFormError(null); }} className="flex-1 py-2.5 rounded-xl border border-surface-200 bg-white text-ink-600 text-sm font-semibold hover:bg-surface-50 transition-colors">Cancel</button>
-                        <button onClick={addSession} disabled={isSaving || existingSessionTypes.includes(newSession.sessionType)} className={`flex-1 py-2.5 rounded-xl text-white text-sm font-bold shadow-md transition-colors ${isSaving || existingSessionTypes.includes(newSession.sessionType) ? 'bg-surface-300 cursor-not-allowed text-surface-500' : 'bg-primary-600 hover:bg-primary-700 shadow-primary-500/20'}`}>
+                        <button onClick={() => setShowAddSession(false)} className="flex-1 py-2.5 rounded-xl border border-surface-200 bg-white text-ink-600 text-sm font-semibold hover:bg-surface-50 transition-colors">Cancel</button>
+                        <button onClick={addSession} disabled={isSaving} className="flex-1 py-2.5 rounded-xl bg-primary-600 text-white text-sm font-bold hover:bg-primary-700 shadow-md shadow-primary-500/20 transition-colors">
                           {isSaving ? 'Creating...' : 'Create'}
                         </button>
                       </div>

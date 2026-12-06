@@ -149,7 +149,17 @@ router.post(
 // ─── DELETE /api/doctor/patients/:patientId/records/:recordId ─────────────────
 router.delete('/:patientId/records/:recordId', async (req: Request, res: Response): Promise<void> => {
   try {
+    const doctorId = (req as any).doctor?.id || (req as any).user?.id;
     const { patientId, recordId } = req.params;
+
+    const hasAppointment = await prisma.appointment.findFirst({
+      where: { doctorId, patientId },
+    });
+
+    if (!hasAppointment) {
+      res.status(403).json({ error: 'You are not authorized to delete this patient\'s records.' });
+      return;
+    }
 
     const record = await prisma.medicalRecord.findFirst({
       where: { id: recordId, patientId },

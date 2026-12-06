@@ -121,7 +121,10 @@ router.get('/sessions', authenticateDoctor, async (req, res) => {
       orderBy: { date: 'asc' },
       include: {
         appointments: {
-          orderBy: { tokenNumber: 'asc' }
+          orderBy: { tokenNumber: 'asc' },
+          include: {
+            patient: { select: { id: true, name: true, phone: true } },
+          },
         }
       }
     });

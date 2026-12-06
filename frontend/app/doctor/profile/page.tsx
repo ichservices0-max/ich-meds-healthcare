@@ -44,7 +44,7 @@ export default function DoctorProfile() {
     try {
       const token = localStorage.getItem('doctorToken');
       const res = await axios.put(
-        `${process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in'}/api/doctor/profile/update`,
+        `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/doctor/profile/update`,
         form,
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -82,7 +82,7 @@ export default function DoctorProfile() {
     try {
       const token = localStorage.getItem('doctorToken');
       await axios.post(
-        `${process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in'}/api/doctor/profile/change-password`,
+        `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/doctor/profile/change-password`,
         {
           currentPassword: passwordForm.current,
           newPassword: passwordForm.newPass,
@@ -111,8 +111,10 @@ export default function DoctorProfile() {
   const filled = fields.filter((f) => doctor?.[f]).length;
   const completionPct = Math.round((filled / fields.length) * 100);
 
+  const isVerifiedDoctor = doctor?.verificationStatus === 'APPROVED' || doctor?.verificationStatus === 'VERIFIED';
+
   const verificationBadge = () => {
-    if (doctor?.verificationStatus === 'VERIFIED') return <span className="flex items-center text-green-600 text-sm font-semibold"><FiCheckCircle className="mr-1" /> Verified</span>;
+    if (isVerifiedDoctor) return <span className="flex items-center text-green-600 text-sm font-semibold"><FiCheckCircle className="mr-1" /> Verified</span>;
     if (doctor?.verificationStatus === 'REJECTED') return <span className="flex items-center text-red-600 text-sm font-semibold"><FiXCircle className="mr-1" /> Rejected</span>;
     return <span className="flex items-center text-amber-500 text-sm font-semibold"><FiClock className="mr-1" /> Pending Verification</span>;
   };
@@ -199,8 +201,8 @@ export default function DoctorProfile() {
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
             className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-6">
             <h3 className="font-semibold text-slate-900 dark:text-white mb-3">Verification</h3>
-            <div className={`rounded-lg p-3 text-sm ${doctor?.verificationStatus === 'VERIFIED' ? 'bg-green-50 text-green-700' : doctor?.verificationStatus === 'REJECTED' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
-              {doctor?.verificationStatus === 'VERIFIED' && '✅ Your account is fully verified. You appear in patient searches.'}
+            <div className={`rounded-lg p-3 text-sm ${isVerifiedDoctor ? 'bg-green-50 text-green-700' : doctor?.verificationStatus === 'REJECTED' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
+              {isVerifiedDoctor && '✅ Your account is fully verified. You appear in patient searches.'}
               {doctor?.verificationStatus === 'PENDING' && '🕐 Documents under review. You will be notified once verified.'}
               {doctor?.verificationStatus === 'REJECTED' && '❌ Verification rejected. Please contact support to re-submit documents.'}
             </div>

@@ -53,7 +53,9 @@ export default function BookingDrawer({ doctor, isOpen, onClose, onBooked }: Boo
     if (!selectedDate || !doctor) return
     setIsLoading(true)
     const dateStr = `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}-${String(selectedDate.getDate()).padStart(2, '0')}`;
-    doctorsApi.getAvailableSessions(doctor.id || doctor._id, dateStr)
+    const docId = doctor.id || doctor._id || '';
+    if (!docId) return;
+    doctorsApi.getAvailableSessions(docId, dateStr)
       .then((res) => {
         setSessions(res.data.data)
       })
@@ -72,7 +74,8 @@ export default function BookingDrawer({ doctor, isOpen, onClose, onBooked }: Boo
         notes,
         type: appointmentType,
       })
-      const newId = (res.data?.data?.id || res.data?.id || res.data?.appointment?.id || null)
+      const resData = res.data as any;
+      const newId = resData?.data?.id || resData?.id || resData?.appointment?.id || null;
       setBookedAppointmentId(newId)
       setStep('success')
       onBooked?.()
@@ -131,8 +134,8 @@ export default function BookingDrawer({ doctor, isOpen, onClose, onBooked }: Boo
                   <p className="text-sm text-primary-400">{doctor.specialty}</p>
                 </div>
                 <div className="ml-auto text-right">
-                  <p className="text-2xl font-bold text-white">₹{doctor.fee}</p>
-                  <p className="text-xs text-slate-400">Doctor fee + ₹10 profile fee</p>
+                  <p className="text-2xl font-bold text-white">₹{doctor.fee ?? doctor.consultationFee ?? 0}</p>
+                  <p className="text-xs text-slate-400">Consultation fee</p>
                 </div>
               </div>
 
@@ -310,8 +313,7 @@ export default function BookingDrawer({ doctor, isOpen, onClose, onBooked }: Boo
                           { label: 'Session', value: `${selectedSession?.sessionType} (${selectedSession?.startTime} - ${selectedSession?.endTime})` },
                           { label: 'Queue Token', value: `Wait for Next Available Token` },
                           { label: 'Type', value: appointmentType === 'video' ? 'Video Consultation' : 'In-Person Visit' },
-                          { label: 'Doctor Consultation Fee', value: `₹${doctor.fee}` },
-                          { label: 'Patient Profile Fee', value: `₹10` },
+                          { label: 'Doctor Consultation Fee', value: `₹${doctor.fee ?? doctor.consultationFee ?? 0}` },
                         ].map(({ label, value }) => (
                           <div key={label} className="flex justify-between text-sm">
                             <span className="text-slate-400">{label}</span>
@@ -320,7 +322,7 @@ export default function BookingDrawer({ doctor, isOpen, onClose, onBooked }: Boo
                         ))}
                         <div className="pt-2 mt-2 border-t border-white/10 flex justify-between text-base">
                           <span className="text-primary-300 font-bold">Total Amount</span>
-                          <span className="text-emerald-400 font-extrabold text-lg">₹{(Number(doctor.fee) || 0) + 10}</span>
+                          <span className="text-emerald-400 font-extrabold text-lg">₹{Number(doctor.fee ?? doctor.consultationFee ?? 0)}</span>
                         </div>
                       </div>
                       {notes && (

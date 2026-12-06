@@ -41,8 +41,9 @@ export default function LiveQueueTracker() {
 
     const fetchAppointment = async () => {
       try {
-        const token = localStorage.getItem('token') || localStorage.getItem('doctorToken')
-        const res = await axios.get(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/appointments/${id}`, {
+        const token = localStorage.getItem('ICH Meds_token') || localStorage.getItem('doctorToken')
+        const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in').replace(/\/+$/, '')
+        const res = await axios.get(`${baseUrl}/api/appointments/${id}`, {
           headers: { Authorization: `Bearer ${token}` }
         })
         const apptData = res.data.data
@@ -363,7 +364,7 @@ export default function LiveQueueTracker() {
           <ChatBox 
             appointmentId={id as string} 
             currentUser={{ id: patient.id, role: 'patient' }} 
-            apiToken={typeof window !== 'undefined' ? localStorage.getItem('healthcare_token') || '' : ''} 
+            apiToken={typeof window !== 'undefined' ? localStorage.getItem('ICH Meds_token') || '' : ''} 
           />
         </div>
       )}

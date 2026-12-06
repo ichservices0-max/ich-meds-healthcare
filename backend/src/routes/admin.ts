@@ -21,9 +21,15 @@ router.post('/auth/login', async (req, res) => {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      console.error('JWT_SECRET is not defined in environment variables');
+      return res.status(500).json({ error: 'Server configuration error.' });
+    }
+
     const token = jwt.sign(
       { id: admin.id, role: 'admin' },
-      process.env.JWT_SECRET || 'secret',
+      secret,
       { expiresIn: '1d' }
     );
 
@@ -79,7 +85,10 @@ router.patch('/doctors/:id/verify', authenticateAdmin, async (req, res) => {
 
     const doctor = await prisma.doctor.update({
       where: { id },
-      data: { verificationStatus: status }
+      data: {
+        verificationStatus: status,
+        ...(status === 'APPROVED' ? { membershipStatus: 'ACTIVE' } : {}),
+      }
     });
 
     res.json({ data: doctor, message: `Doctor successfully ${status}` });

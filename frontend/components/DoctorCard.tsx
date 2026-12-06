@@ -46,7 +46,7 @@ export default function DoctorCard({ doctor, onBook }: DoctorCardProps) {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap">
             <h3 className="font-bold text-ink-700 text-sm leading-tight">{doctor.name}</h3>
-            {doctor.isVerified && (
+            {(doctor.isVerified || doctor.verificationStatus === 'APPROVED' || doctor.verificationStatus === 'VERIFIED') && (
               <CheckCircle className="w-4 h-4 text-primary-500 shrink-0" />
             )}
           </div>
@@ -68,10 +68,10 @@ export default function DoctorCard({ doctor, onBook }: DoctorCardProps) {
       {/* Rating row */}
       <div className="flex items-center gap-2">
         <div className="flex items-center gap-0.5">
-          {renderStars(doctor.rating)}
+          {renderStars(doctor.rating ?? 0)}
         </div>
-        <span className="text-sm font-bold text-gold-600">{doctor.rating.toFixed(1)}</span>
-        <span className="text-xs text-ink-400">({doctor.reviewCount} reviews)</span>
+        <span className="text-sm font-bold text-gold-600">{(doctor.rating ?? 0).toFixed(1)}</span>
+        <span className="text-xs text-ink-400">({doctor.reviewCount ?? 0} reviews)</span>
       </div>
 
       {/* Info row */}
@@ -80,23 +80,25 @@ export default function DoctorCard({ doctor, onBook }: DoctorCardProps) {
           <div className="w-6 h-6 bg-emerald-50 rounded-lg flex items-center justify-center border border-emerald-100 font-bold text-emerald-600 text-xs">
             ₹
           </div>
-          <span className="font-semibold text-ink-700">₹{doctor.fee}</span>
+          <span className="font-semibold text-ink-700">₹{doctor.fee ?? doctor.consultationFee ?? 0}</span>
           <span>per visit</span>
         </div>
-        <div className="flex items-center gap-1.5 text-ink-500">
-          <div className="w-6 h-6 bg-primary-50 rounded-lg flex items-center justify-center border border-primary-100">
-            <Clock className="w-3.5 h-3.5 text-primary-600" />
+        {doctor.availableSlots !== undefined && (
+          <div className="flex items-center gap-1.5 text-ink-500">
+            <div className="w-6 h-6 bg-primary-50 rounded-lg flex items-center justify-center border border-primary-100">
+              <Clock className="w-3.5 h-3.5 text-primary-600" />
+            </div>
+            <span className="font-semibold text-primary-600">{doctor.availableSlots}</span>
+            <span>slots</span>
           </div>
-          <span className="font-semibold text-primary-600">{doctor.availableSlots}</span>
-          <span>slots</span>
-        </div>
+        )}
       </div>
 
       {/* Experience */}
       <div className="flex items-center gap-2 py-2 border-y border-ink-100">
-        <span className="text-xs font-medium text-ink-500">{doctor.experience} years experience</span>
+        <span className="text-xs font-medium text-ink-500">{doctor.experience ?? 0} years experience</span>
         <span className="w-1 h-1 bg-ink-300 rounded-full" />
-        {doctor.availableSlots > 0 ? (
+        {doctor.availableSlots === undefined || doctor.availableSlots > 0 ? (
           <span className="text-xs text-emerald-600 font-semibold">Available today</span>
         ) : (
           <span className="text-xs text-ink-400">Fully booked</span>
@@ -110,7 +112,7 @@ export default function DoctorCard({ doctor, onBook }: DoctorCardProps) {
         disabled={doctor.availableSlots === 0}
         className="btn-primary w-full text-sm py-2.5 shadow-sm hover:shadow-glow-indigo disabled:shadow-none"
       >
-        {doctor.availableSlots > 0 ? 'Book Appointment' : 'Join Waitlist'}
+        {doctor.availableSlots === 0 ? 'Join Waitlist' : 'Book Appointment'}
       </motion.button>
     </motion.div>
   )

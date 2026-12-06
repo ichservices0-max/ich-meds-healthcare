@@ -11,7 +11,8 @@ interface AuthContextValue {
   isLoading: boolean
   isAuthenticated: boolean
   login: (email: string, password: string) => Promise<void>
-  register: (data: RegisterData) => Promise<void>
+  register: (data: RegisterData) => Promise<{ registrationToken?: string; patient?: any }>
+  completeLoginWithToken: (newToken: string) => void
   logout: () => void
   refreshUser: () => void
 }
@@ -29,7 +30,8 @@ const AuthContext = createContext<AuthContextValue>({
   isLoading: true,
   isAuthenticated: false,
   login: async () => {},
-  register: async () => {},
+  register: async () => ({}),
+  completeLoginWithToken: () => {},
   logout: () => {},
   refreshUser: () => {},
 })
@@ -67,9 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setTokenState(newToken)
   }, [])
 
-  const register = useCallback(async (data: RegisterData) => {
-    const response = await authApi.register(data)
-    const { token: newToken } = response.data as any
+  const completeLoginWithToken = useCallback((newToken: string) => {
     setToken(newToken)
     const decodedUser = getUser()
     if (decodedUser) {
@@ -77,6 +77,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPatient(decodedUser)
     }
     setTokenState(newToken)
+  }, [])
+
+  const register = useCallback(async (data: RegisterData) => {
+    const response = await authApi.register(data)
+    const { registrationToken, patient: createdPatient } = response.data as any
+    // Never issue or store a dashboard JWT before ₹10 registration payment is verified
+    if (registrationToken && typeof window !== 'undefined') {
+      localStorage.setItem('ICH Meds_reg_token', registrationToken)
+    }
+    return { registrationToken, patient: createdPatient }
   }, [])
 
   const logout = useCallback(() => {
@@ -106,6 +116,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: !!patient && !!token,
         login,
         register,
+        completeLoginWithToken,
         logout,
         refreshUser,
       }}

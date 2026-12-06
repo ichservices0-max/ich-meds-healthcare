@@ -46,10 +46,19 @@ export default function PrescriptionDigitizerModal({ isOpen, onClose, appointmen
       formData.append('image', file);
 
       const token = localStorage.getItem('doctorToken');
-      await axios.post(
-        `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}/api/doctor/appointments/${appointmentId}/prescription/upload`,
+      const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in').replace(/\/+$/, '');
+      const extractRes = await axios.post(
+        `${baseUrl}/api/doctor/appointments/${appointmentId}/prescription/extract`,
         formData,
         { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'multipart/form-data' } }
+      );
+      await axios.post(
+        `${baseUrl}/api/doctor/appointments/${appointmentId}/prescription/save`,
+        {
+          digitalText: extractRes.data?.digitalText || 'Handwritten prescription uploaded.',
+          imageUrl: extractRes.data?.imageUrl,
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
       );
 
       setSaved(true);

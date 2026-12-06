@@ -99,7 +99,7 @@ export default function LiveQueueTracker({ appointment }: LiveQueueTrackerProps)
             <p className="text-sm text-ink-600 font-medium mb-6">The doctor is ready for you now.</p>
             
             {appointment.type === 'video' ? (
-              <Link href={`/dashboard/consultations?room=${appointment.roomId || appointment.id}`} className="btn-primary w-full animate-pulse shadow-green-500/30">
+              <Link href="/dashboard/appointments" className="btn-primary w-full animate-pulse shadow-green-500/30">
                 Join Video Call
               </Link>
             ) : (

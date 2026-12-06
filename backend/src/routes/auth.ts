@@ -9,9 +9,20 @@ import { authIpLimiter, authAccountLimiter } from '../middleware/rateLimiter';
 const router = Router();
 
 // ─── Helper: sign JWT ─────────────────────────────────────────────────────────
+const getJwtSecret = (): string => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('JWT_SECRET is not configured');
+  }
+  return secret;
+};
+
 const signToken = (id: string): string => {
-  const secret = process.env.JWT_SECRET || 'hc-jwt-secret-2026-antigravity-secure-key-xK9mP2';
-  return jwt.sign({ id }, secret, { expiresIn: '7d' });
+  return jwt.sign({ id, role: 'patient' }, getJwtSecret(), { expiresIn: '7d' });
+};
+
+const signRegistrationToken = (id: string): string => {
+  return jwt.sign({ id, role: 'registration' }, getJwtSecret(), { expiresIn: '2h' });
 };
 
 // ─── POST /api/auth/register ──────────────────────────────────────────────────
@@ -55,7 +66,7 @@ router.post('/register', authIpLimiter, authAccountLimiter, async (req: Request,
     // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Create patient
+    // Create patient (registrationPaymentStatus defaults to PENDING)
     const patient = await prisma.patient.create({
       data: { name, email, phone, passwordHash: hashedPassword },
       select: {
@@ -63,13 +74,19 @@ router.post('/register', authIpLimiter, authAccountLimiter, async (req: Request,
         name: true,
         email: true,
         phone: true,
+        registrationPaymentStatus: true,
         createdAt: true,
       },
     });
 
-    const token = signToken(patient.id);
+    // Issue only a scoped registration token (cannot access dashboard/protected APIs until ₹10 payment is verified)
+    const registrationToken = signRegistrationToken(patient.id);
 
-    res.status(201).json({ token, patient });
+    res.status(201).json({
+      paymentRequired: true,
+      registrationToken,
+      patient,
+    });
   } catch (error) {
     console.error('Register error:', error);
     res.status(500).json({ error: 'Registration failed. Please try again.' });
@@ -101,6 +118,19 @@ const password = req.body.password;
     }
 
     const { passwordHash: _pw, ...patientData } = patient;
+
+    if (patient.registrationPaymentStatus !== 'PAID') {
+      const registrationToken = signRegistrationToken(patient.id);
+      res.status(403).json({
+        error: 'Please complete the ₹10 registration payment to activate your account.',
+        code: 'REGISTRATION_PAYMENT_REQUIRED',
+        paymentRequired: true,
+        registrationToken,
+        patient: patientData,
+      });
+      return;
+    }
+
     const token = signToken(patient.id);
 
     res.status(200).json({ token, patient: patientData });
@@ -139,10 +169,10 @@ router.post('/forgot-password', authIpLimiter, authAccountLimiter, async (req: R
       },
     });
 
-    // In production, send resetToken via email. Here we return it for testing.
+    // Email delivery provider (e.g. Resend / Nodemailer) must be configured in production.
+    // Never expose resetToken in API responses.
     res.status(200).json({
-      message: 'Password reset token generated. Check your email.',
-      resetToken, // Remove in production — rely on email delivery
+      message: 'If that email exists, a password reset link has been sent.',
     });
   } catch (error) {
     console.error('Forgot-password error:', error);

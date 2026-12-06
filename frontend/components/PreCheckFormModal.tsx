@@ -32,8 +32,9 @@ export default function PreCheckFormModal({ isOpen, onClose, appointmentId }: Pr
       const token = typeof window !== 'undefined'
         ? (localStorage.getItem('ICH Meds_token') || localStorage.getItem('doctorToken') || '')
         : '';
+      const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in').replace(/\/+$/, '');
       await import('axios').then(({ default: axios }) =>
-        axios.post(`http://localhost:5000/api/precheck/${appointmentId}`, {
+        axios.post(`${baseUrl}/api/precheck/${appointmentId}`, {
           symptoms,
           medicalHistory,
           vitalSigns: vitals,

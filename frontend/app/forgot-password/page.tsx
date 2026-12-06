@@ -21,7 +21,7 @@ export default function ForgotPasswordPage() {
     setIsLoading(true)
     try {
       const response = await authApi.forgotPassword(email)
-      const { resetToken: token } = response.data.data
+      const token = (response.data as any)?.resetToken || (response.data as any)?.data?.resetToken || ''
       setResetToken(token)
       setStep('success')
     } catch (err: unknown) {

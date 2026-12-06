@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import {
   User, Lock, Bell, Palette, Save, Eye, EyeOff, Camera, Loader2, CheckCircle,
@@ -33,6 +33,22 @@ export default function SettingsPage() {
   const [profileSaving, setProfileSaving] = useState(false)
   const [profileSaved, setProfileSaved] = useState(false)
 
+  useEffect(() => {
+    authApi.getProfile().then((res) => {
+      const p = (res.data as any)?.patient || (res.data as any)?.data
+      if (p) {
+        setProfileForm({
+          name: p.name || '',
+          email: p.email || '',
+          phone: p.phone || '',
+          dateOfBirth: p.dateOfBirth || '',
+          bloodGroup: p.bloodGroup || '',
+          address: p.address || '',
+        })
+      }
+    }).catch(() => {})
+  }, [])
+
   // Security state
   const [passwordForm, setPasswordForm] = useState({ current: '', newPass: '', confirm: '' })
   const [showPasswords, setShowPasswords] = useState({ current: false, new: false, confirm: false })
@@ -61,10 +77,8 @@ export default function SettingsPage() {
       refreshUser()
       setProfileSaved(true)
       setTimeout(() => setProfileSaved(false), 3000)
-    } catch {
-      // Demo: show success anyway
-      setProfileSaved(true)
-      setTimeout(() => setProfileSaved(false), 3000)
+    } catch (err: any) {
+      alert(err?.response?.data?.error || 'Could not update profile.')
     } finally {
       setProfileSaving(false)
     }

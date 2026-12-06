@@ -8,6 +8,11 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum RegistrationPaymentStatus {
+  PENDING
+  PAID
+}
+
 model Patient {
   id             String          @id @default(uuid())
   name           String
@@ -19,6 +24,9 @@ model Patient {
   address        String?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
+  registrationPaymentStatus RegistrationPaymentStatus @default(PENDING)
+  registrationPaymentId     String?
+  registrationPayments      RegistrationPayment[]
   appointments   Appointment[]
   records        MedicalRecord[]
   notifications  Notification[]
@@ -29,6 +37,23 @@ model Patient {
   @@map("patients")
 }
 
+model RegistrationPayment {
+  txnid        String   @id
+  patientId    String
+  amount       Decimal  @db.Decimal(10, 2)
+  status       String   @default("INITIATED")
+  mode         String   @default("PAYU")
+  payuRequest  Json?
+  payuResponse Json?
+  mihpayid     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  patient      Patient  @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([patientId])
+  @@map("registration_payments")
+}
 model Doctor {
   id                 String                @id @default(uuid())
   name               String

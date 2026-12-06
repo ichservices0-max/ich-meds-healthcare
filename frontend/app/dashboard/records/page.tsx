@@ -68,18 +68,8 @@ export default function RecordsPage() {
     try {
       const res = await recordsApi.upload(formData)
       setRecords((prev) => [res.data.data, ...prev])
-    } catch {
-      // Add mock record for demo
-      const newRecord: MedicalRecord = {
-        _id: `r-${Date.now()}`,
-        name: file.name,
-        type: uploadType,
-        url: URL.createObjectURL(file),
-        size: file.size,
-        uploadedAt: new Date().toISOString(),
-        mimeType: file.type,
-      }
-      setRecords((prev) => [newRecord, ...prev])
+    } catch (err: any) {
+      alert(err?.response?.data?.error || 'Could not upload medical record. Supported: PDF, JPG, PNG up to 10MB.')
     } finally {
       setIsUploading(false)
     }
@@ -142,7 +132,7 @@ export default function RecordsPage() {
             ref={fileInputRef}
             type="file"
             className="hidden"
-            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+            accept=".pdf,.jpg,.jpeg,.png"
             onChange={(e) => e.target.files?.[0] && handleUpload(e.target.files[0])}
           />
           <div className="flex flex-col items-center gap-3">
@@ -155,7 +145,7 @@ export default function RecordsPage() {
             </div>
             <div>
               <p className="text-ink-700 font-bold text-lg">{isUploading ? 'Uploading...' : 'Drop file here or click to browse'}</p>
-              <p className="text-ink-400 text-sm mt-1">Supported: PDF, JPG, PNG, DOC (Max 20MB)</p>
+              <p className="text-ink-400 text-sm mt-1">Supported: PDF, JPG, PNG (Max 10MB)</p>
             </div>
             {!isUploading && (
               <button className="btn-secondary text-sm px-6 py-2.5 mt-2 bg-white font-bold shadow-sm">
@@ -208,7 +198,7 @@ export default function RecordsPage() {
               const rName = record.fileName || record.name
               const rSize = record.fileSize || record.size || 0
               const rDate = record.createdAt || record.uploadedAt || new Date().toISOString()
-              const rUrl = record.fileUrl ? `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'}${record.fileUrl}` : record.url
+              const rUrl = record.fileUrl ? `${(process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in').replace(/\/+$/, '')}${record.fileUrl}` : record.url
 
               return (
                 <motion.div

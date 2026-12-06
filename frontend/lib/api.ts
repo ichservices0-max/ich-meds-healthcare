@@ -1,8 +1,13 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios'
 import { getToken, removeToken } from './auth'
 
+const rawApiUrl = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/+$/, '')
+const resolvedBaseUrl = rawApiUrl
+  ? (rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`)
+  : '/api'
+
 const api = axios.create({
-  baseURL: (process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in').replace(/\/$/, '') + '/api',
+  baseURL: resolvedBaseUrl,
   timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
@@ -27,9 +32,22 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
-    if (error.response?.status === 401) {
-      removeToken()
-      if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined') {
+      const status = error.response?.status
+      const errCode = (error.response?.data as { code?: string } | undefined)?.code
+      const path = window.location.pathname
+      const skipRedirect =
+        path === '/login' ||
+        path === '/register' ||
+        path.startsWith('/doctor') ||
+        path.startsWith('/admin') ||
+        path.startsWith('/payment')
+
+      if (
+        !skipRedirect &&
+        (status === 401 || (status === 403 && errCode === 'REGISTRATION_PAYMENT_REQUIRED'))
+      ) {
+        removeToken()
         window.location.href = '/login'
       }
     }
@@ -75,10 +93,8 @@ export const authApi = {
   resetPassword: (token: string, password: string) =>
     api.post<ApiResponse<{ message: string }>>('/auth/reset-password', { token, password }),
 
-  payMembership: () => api.patch<ApiResponse<{ message: string }>>('/auth/pay-membership'),
-
   getProfile: () =>
-    api.get<ApiResponse<Record<string, unknown>>>('/auth/profile'),
+    api.get<ApiResponse<Record<string, unknown>>>('/auth/me'),
 
   updateProfile: (data: Record<string, unknown>) =>
     api.put<ApiResponse<Record<string, unknown>>>('/auth/profile', data),
@@ -108,7 +124,7 @@ export const appointmentsApi = {
     api.post<ApiResponse<Appointment>>('/appointments', data),
 
   cancel: (id: string) =>
-    api.patch<ApiResponse<Appointment>>(`/appointments/${id}/cancel`),
+    api.patch<ApiResponse<Appointment>>(`/appointments/${id}/status`, { status: 'CANCELLED' }),
 
   getById: (id: string) =>
     api.get<ApiResponse<Appointment>>(`/appointments/${id}`),
@@ -159,6 +175,8 @@ export interface Doctor {
   profileImage?: string // from search
   languagesSpoken?: string[]
   verificationStatus?: string
+  isVerified?: boolean
+  availableSlots?: number
   membershipStatus?: string
   isOnline?: boolean
 }
@@ -176,18 +194,21 @@ export interface DoctorSession {
 }
 
 export interface Appointment {
-  _id: string
+  _id?: string
   id?: string
   doctor: Doctor
   session: DoctorSession
   patient: { name: string; email: string }
   tokenNumber: number
-  date: string
-  time: string
-  status: 'WAITING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'
+  date?: string
+  time?: string
+  status: 'PENDING' | 'WAITING' | 'CONFIRMED' | 'CALLED' | 'IN_PROGRESS' | 'IN_CONSULTATION' | 'COMPLETED' | 'CANCELLED' | 'REJECTED' | 'NO_SHOW'
+  paymentStatus?: string
   notes?: string
   type: 'in-person' | 'video'
   roomId?: string
+  prescription?: { digitalText?: string; imageUrl?: string }
+  prescriptions?: { digitalText?: string; imageUrl?: string }
 }
 
 export interface CreateAppointmentDto {
@@ -214,10 +235,12 @@ export interface MedicalRecord {
 }
 
 export interface Notification {
-  _id: string
+  _id?: string
+  id?: string
   title: string
-  message: string
-  type: 'appointment' | 'message' | 'reminder' | 'system'
+  message?: string
+  body?: string
+  type: 'appointment' | 'message' | 'reminder' | 'system' | string
   isRead: boolean
   createdAt: string
   link?: string

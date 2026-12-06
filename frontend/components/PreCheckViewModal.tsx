@@ -21,7 +21,8 @@ export default function PreCheckViewModal({ isOpen, onClose, appointmentId }: Pr
       const token = typeof window !== 'undefined'
         ? (localStorage.getItem('doctorToken') || localStorage.getItem('ICH Meds_token') || '')
         : '';
-      axios.get(`http://localhost:5000/api/precheck/${appointmentId}`, {
+      const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in').replace(/\/+$/, '');
+      axios.get(`${baseUrl}/api/precheck/${appointmentId}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       })
         .then((res) => setData(res.data.preCheck))

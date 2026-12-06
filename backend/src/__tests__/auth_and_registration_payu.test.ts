@@ -1,0 +1,695 @@
+import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
+import express from 'express';
+import request from 'supertest';
+
+process.env.JWT_SECRET = 'test-jwt-secret-ich-meds-2026';
+process.env.PAYU_ENV = 'sandbox';
+process.env.PAYU_TEST_KEY = 'sandbox_key_123';
+process.env.PAYU_TEST_SALT = 'sandbox_salt_456';
+process.env.PAYU_CALLBACK_BASE_URL = 'https://sandbox-callback.ichmeds.in';
+process.env.PAYU_SANDBOX_FRONTEND_URL = 'http://localhost:3000';
+
+jest.mock('../lib/prisma', () => ({
+  patient: {
+    findUnique: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+    updateMany: jest.fn(),
+  },
+  registrationPayment: {
+    findUnique: jest.fn(),
+    findMany: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+    updateMany: jest.fn(),
+  },
+  passwordReset: {
+    create: jest.fn(),
+    findFirst: jest.fn(),
+    update: jest.fn(),
+  },
+  preCheck: {
+    findUnique: jest.fn(),
+    upsert: jest.fn(),
+  },
+  appointment: {
+    findUnique: jest.fn(),
+  },
+  $transaction: jest.fn(async (ops: any[]) => Promise.all(ops)),
+}));
+
+import bcrypt from 'bcryptjs';
+import prisma from '../lib/prisma';
+import authRoutes from '../routes/auth';
+import registrationPaymentRoutes from '../routes/registrationPayment';
+import precheckRoutes from '../routes/precheck';
+import { protectPatient } from '../middleware/auth';
+
+const app = express();
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+app.use('/api/auth', authRoutes);
+app.use('/api/registration-payment', registrationPaymentRoutes);
+app.use('/r', registrationPaymentRoutes);
+app.use('/api/precheck', precheckRoutes);
+app.get('/api/protected-test', protectPatient, (_req, res) => {
+  res.status(200).json({ ok: true });
+});
+
+describe('Auth, Security & PayU Sandbox Registration Tests', () => {
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (prisma.registrationPayment.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.patient.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+  });
+
+  afterAll(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('POST /api/auth/register does NOT issue a login JWT; issues scoped registrationToken only', async () => {
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.patient.create as jest.Mock).mockResolvedValue({
+      id: 'pat_new_1',
+      name: 'Rohan Kumar',
+      email: 'rohan@example.com',
+      phone: '9876543210',
+      registrationPaymentStatus: 'PENDING',
+      createdAt: new Date(),
+    });
+
+    const res = await request(app).post('/api/auth/register').send({
+      name: 'Rohan Kumar',
+      email: 'rohan@example.com',
+      phone: '9876543210',
+      password: 'password123',
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body.token).toBeUndefined();
+    expect(res.body.paymentRequired).toBe(true);
+    expect(res.body.registrationToken).toBeDefined();
+
+    const decoded = jwt.verify(res.body.registrationToken, process.env.JWT_SECRET!) as any;
+    expect(decoded.role).toBe('registration');
+
+    // Scoped registrationToken MUST be rejected on protected patient routes
+    const protectedRes = await request(app)
+      .get('/api/protected-test')
+      .set('Authorization', `Bearer ${res.body.registrationToken}`);
+    expect(protectedRes.status).toBe(403);
+  });
+
+  it('POST /api/auth/login blocks unpaid PENDING patients and allows PAID existing patients', async () => {
+    const hash = await bcrypt.hash('password123', 10);
+
+    // 1. Unpaid patient
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValueOnce({
+      id: 'pat_unpaid',
+      name: 'Unpaid User',
+      email: 'unpaid@example.com',
+      phone: '9999999991',
+      passwordHash: hash,
+      registrationPaymentStatus: 'PENDING',
+    });
+
+    const unpaidRes = await request(app).post('/api/auth/login').send({
+      email: 'unpaid@example.com',
+      password: 'password123',
+    });
+    expect(unpaidRes.status).toBe(403);
+    expect(unpaidRes.body.token).toBeUndefined();
+    expect(unpaidRes.body.code).toBe('REGISTRATION_PAYMENT_REQUIRED');
+    expect(unpaidRes.body.registrationToken).toBeDefined();
+
+    // 2. Existing PAID patient
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValueOnce({
+      id: 'pat_paid',
+      name: 'Paid User',
+      email: 'paid@example.com',
+      phone: '9999999992',
+      passwordHash: hash,
+      registrationPaymentStatus: 'PAID',
+    });
+
+    const paidRes = await request(app).post('/api/auth/login').send({
+      email: 'paid@example.com',
+      password: 'password123',
+    });
+    expect(paidRes.status).toBe(200);
+    expect(paidRes.body.token).toBeDefined();
+  });
+
+  it('POST /api/auth/forgot-password never exposes resetToken in response', async () => {
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValue({
+      id: 'pat_paid',
+      email: 'paid@example.com',
+    });
+    (prisma.passwordReset.create as jest.Mock).mockResolvedValue({ id: 'rst_1' });
+
+    const res = await request(app)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'paid@example.com' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.resetToken).toBeUndefined();
+  });
+
+  it('GET/POST /api/precheck/:appointmentId rejects unauthenticated and unauthorized users', async () => {
+    const unauthRes = await request(app).get('/api/precheck/appt_1');
+    expect(unauthRes.status).toBe(401);
+
+    const otherPatientToken = jwt.sign({ id: 'intruder_1', role: 'patient' }, process.env.JWT_SECRET!);
+    (prisma.appointment.findUnique as jest.Mock).mockResolvedValue({
+      id: 'appt_1',
+      patientId: 'real_patient',
+      doctorId: 'real_doctor',
+    });
+
+    const forbiddenRes = await request(app)
+      .get('/api/precheck/appt_1')
+      .set('Authorization', `Bearer ${otherPatientToken}`);
+    expect(forbiddenRes.status).toBe(403);
+  });
+
+  it('PayU Sandbox ₹10 registration checkout, reverse-hash callback, reconciliation & JWT issuance', async () => {
+    const regToken = jwt.sign({ id: 'pat_new_1', role: 'registration' }, process.env.JWT_SECRET!);
+
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValue({
+      id: 'pat_new_1',
+      name: 'Rohan Kumar',
+      email: 'rohan@example.com',
+      phone: '9876543210',
+      registrationPaymentStatus: 'PENDING',
+      registrationPaymentId: null,
+    });
+
+    const initRes = await request(app)
+      .post('/api/registration-payment/create-registration-payment')
+      .set('Authorization', `Bearer ${regToken}`);
+
+    expect(initRes.status).toBe(200);
+    expect(initRes.body.success).toBe(true);
+    expect(initRes.body.paymentUrl).toBe('https://test.payu.in/_payment');
+    expect(initRes.body.fields.amount).toBe('10.00');
+    expect(initRes.body.fields.key).toBe('sandbox_key_123');
+    expect(initRes.body.fields.surl).toBe('https://sandbox-callback.ichmeds.in/r/s');
+
+    const fields = initRes.body.fields;
+    const txnid = fields.txnid;
+
+    // Simulate PayU callback (/r/s) + PayU verify_payment API response
+    const status = 'success';
+    const reverseStr = `${process.env.PAYU_TEST_SALT}|${status}||||||${fields.udf5}|${fields.udf4}|${fields.udf3}|${fields.udf2}|${fields.udf1}|${fields.email}|${fields.firstname}|${fields.productinfo}|${fields.amount}|${txnid}|${fields.key}`;
+    const reverseHash = crypto.createHash('sha512').update(reverseStr).digest('hex');
+
+    (prisma.registrationPayment.findUnique as jest.Mock).mockResolvedValue({
+      txnid,
+      patientId: 'pat_new_1',
+      amount: 10,
+      status: 'INITIATED',
+      payuRequest: fields,
+      patient: { id: 'pat_new_1', registrationPaymentStatus: 'PENDING' },
+    });
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: 1,
+        transaction_details: {
+          [txnid]: {
+            txnid,
+            status: 'success',
+            amt: '10.00',
+            udf1: 'pat_new_1',
+            mihpayid: 'payu_mih_999',
+          },
+        },
+      }),
+    } as any);
+
+    const callbackRes = await request(app)
+      .post('/r/s')
+      .type('form')
+      .send({
+        key: fields.key,
+        txnid,
+        amount: '10.00',
+        productinfo: fields.productinfo,
+        firstname: fields.firstname,
+        email: fields.email,
+        udf1: 'pat_new_1',
+        status: 'success',
+        mihpayid: 'payu_mih_999',
+        hash: reverseHash,
+      });
+
+    expect(callbackRes.status).toBe(303);
+    expect(callbackRes.headers.location).toContain('/payment-success?txnid=');
+    expect(prisma.patient.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'pat_new_1' },
+        data: expect.objectContaining({ registrationPaymentStatus: 'PAID' }),
+      })
+    );
+
+    // Check-status now issues the real patient JWT
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValue({
+      id: 'pat_new_1',
+      registrationPaymentStatus: 'PAID',
+      registrationPaymentId: txnid,
+    });
+
+    const statusRes = await request(app)
+      .post('/api/registration-payment/check-status')
+      .set('Authorization', `Bearer ${regToken}`);
+
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.status).toBe('PAID');
+    expect(statusRes.body.token).toBeDefined();
+    const verifiedPatientJwt = jwt.verify(statusRes.body.token, process.env.JWT_SECRET!) as any;
+    expect(verifiedPatientJwt.role).toBe('patient');
+  });
+
+  it('POST /api/registration-payment/check-status issues patient JWT when patient is PENDING but RegistrationPayment is already SUCCESS', async () => {
+    const patientId = 'pat_pending_with_success_payment';
+    const txnid = 'r_existing_success_1';
+    const regToken = jwt.sign({ id: patientId, role: 'registration' }, process.env.JWT_SECRET!);
+
+    // 1. First call in protectPendingPatient middleware, second call in check-status handler
+    (prisma.patient.findUnique as jest.Mock)
+      .mockResolvedValueOnce({ id: patientId })
+      .mockResolvedValueOnce({
+        id: patientId,
+        registrationPaymentStatus: 'PENDING',
+        registrationPaymentId: txnid,
+      });
+
+    // 2. Existing RegistrationPayment already has status SUCCESS
+    (prisma.registrationPayment.findUnique as jest.Mock).mockResolvedValueOnce({
+      txnid,
+      patientId,
+      amount: 10,
+      status: 'SUCCESS',
+    });
+
+    (prisma.patient.update as jest.Mock).mockResolvedValueOnce({
+      id: patientId,
+      registrationPaymentStatus: 'PAID',
+      registrationPaymentId: txnid,
+    });
+
+    const res = await request(app)
+      .post('/api/registration-payment/check-status')
+      .set('Authorization', `Bearer ${regToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.status).toBe('PAID');
+    expect(res.body.token).toBeDefined();
+
+    expect(prisma.patient.update).toHaveBeenCalledWith({
+      where: { id: patientId },
+      data: {
+        registrationPaymentStatus: 'PAID',
+        registrationPaymentId: txnid,
+      },
+    });
+
+    const decoded = jwt.verify(res.body.token, process.env.JWT_SECRET!) as any;
+    expect(decoded.id).toBe(patientId);
+    expect(decoded.role).toBe('patient');
+    // 7d = 604800 seconds
+    expect(decoded.exp - decoded.iat).toBe(7 * 24 * 60 * 60);
+  });
+
+  it('Never resends a previously used INITIATED txnid; generates a fresh unique txnid after PayU confirms failure (and retries P2002 collisions)', async () => {
+    const patientId = 'pat_retry_1';
+    const oldUsedTxnid = 'r_previously_used_txnid_01';
+    const regToken = jwt.sign({ id: patientId, role: 'registration' }, process.env.JWT_SECRET!);
+
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValue({
+      id: patientId,
+      name: 'Anita Sharma',
+      email: 'anita@example.com',
+      phone: '9876500001',
+      registrationPaymentStatus: 'PENDING',
+      registrationPaymentId: oldUsedTxnid,
+    });
+
+    (prisma.registrationPayment.findUnique as jest.Mock).mockResolvedValue({
+      txnid: oldUsedTxnid,
+      patientId,
+      amount: 10,
+      status: 'INITIATED',
+      mihpayid: null,
+      payuRequest: {
+        key: 'sandbox_key_123',
+        txnid: oldUsedTxnid,
+        amount: '10.00',
+      },
+    });
+
+    // PayU verify_payment confirms the earlier transaction failed / was not captured
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: 1,
+        transaction_details: {
+          [oldUsedTxnid]: {
+            txnid: oldUsedTxnid,
+            status: 'failure',
+            amt: '10.00',
+            udf1: patientId,
+          },
+        },
+      }),
+    } as any);
+
+    // Simulate a P2002 unique constraint collision on the first create attempt, succeeding on the second
+    const p2002Error = Object.assign(new Error('Unique constraint failed on txnid'), {
+      code: 'P2002',
+    });
+    (prisma.registrationPayment.create as jest.Mock)
+      .mockRejectedValueOnce(p2002Error)
+      .mockResolvedValueOnce({ txnid: 'created_ok' });
+
+    const res = await request(app)
+      .post('/api/registration-payment/create-registration-payment')
+      .set('Authorization', `Bearer ${regToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.fields.txnid).toBeDefined();
+    expect(res.body.fields.txnid).not.toBe(oldUsedTxnid);
+    expect(res.body.fields.txnid).toMatch(/^r_[a-z0-9]+_[a-f0-9]{12}$/);
+
+    // Historical failed record is updated to FAILED, never deleted
+    expect(prisma.registrationPayment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { txnid: oldUsedTxnid },
+        data: expect.objectContaining({ status: 'FAILED' }),
+      }),
+    );
+
+    // P2002 retry invoked create twice and recomputed hash for the second txnid
+    expect(prisma.registrationPayment.create).toHaveBeenCalledTimes(2);
+    const expectedHashStr =
+      [
+        'sandbox_key_123',
+        res.body.fields.txnid,
+        '10.00',
+        'ICH Meds Patient Registration',
+        'Anita',
+        'anita@example.com',
+        patientId,
+        '',
+        '',
+        '',
+        '',
+      ].join('|') + `||||||${process.env.PAYU_TEST_SALT}`;
+    const expectedHash = crypto.createHash('sha512').update(expectedHashStr, 'utf8').digest('hex');
+    expect(res.body.fields.hash).toBe(expectedHash);
+  });
+
+  it('Reconciles existing INITIATED records (including multiple INITIATED rows with null mihpayid) when PayU confirms capture, marking PAID and returning patient JWT', async () => {
+    const patientId = 'pat_two_initiated';
+    const txnid1 = 'r_init_captured_1';
+    const txnid2 = 'r_init_unused_2';
+    const regToken = jwt.sign({ id: patientId, role: 'registration' }, process.env.JWT_SECRET!);
+
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValue({
+      id: patientId,
+      name: 'Vikram Rao',
+      email: 'vikram@example.com',
+      phone: '9876500002',
+      registrationPaymentStatus: 'PENDING',
+      registrationPaymentId: txnid2,
+    });
+
+    (prisma.registrationPayment.findUnique as jest.Mock).mockResolvedValue({
+      txnid: txnid2,
+      patientId,
+      amount: 10,
+      status: 'INITIATED',
+      mihpayid: null,
+    });
+
+    (prisma.registrationPayment.findMany as jest.Mock).mockResolvedValue([
+      { txnid: txnid2, patientId, amount: 10, status: 'INITIATED', mihpayid: null },
+      { txnid: txnid1, patientId, amount: 10, status: 'INITIATED', mihpayid: null },
+    ]);
+
+    // PayU says txnid2 failed, while earlier txnid1 was actually captured!
+    global.fetch = jest.fn().mockImplementation(async (_url: any, init: any) => {
+      const bodyStr = String(init?.body || '');
+      if (bodyStr.includes(`var1=${txnid2}`)) {
+        return {
+          ok: true,
+          json: async () => ({
+            status: 1,
+            transaction_details: {
+              [txnid2]: {
+                txnid: txnid2,
+                status: 'failure',
+                amt: '10.00',
+                udf1: patientId,
+              },
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          status: 1,
+          transaction_details: {
+            [txnid1]: {
+              txnid: txnid1,
+              status: 'success',
+              amt: '10.00',
+              udf1: patientId,
+              mihpayid: 'payu_captured_777',
+            },
+          },
+        }),
+      };
+    });
+
+    const res = await request(app)
+      .post('/api/registration-payment/create-registration-payment')
+      .set('Authorization', `Bearer ${regToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.alreadyPaid).toBe(true);
+    expect(res.body.status).toBe('PAID');
+    expect(res.body.token).toBeDefined();
+    expect(prisma.registrationPayment.create).not.toHaveBeenCalled();
+
+    expect(prisma.registrationPayment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { txnid: txnid1 },
+        data: expect.objectContaining({
+          status: 'SUCCESS',
+          mihpayid: 'payu_captured_777',
+        }),
+      }),
+    );
+    expect(prisma.patient.update).toHaveBeenCalledWith({
+      where: { id: patientId },
+      data: {
+        registrationPaymentStatus: 'PAID',
+        registrationPaymentId: txnid1,
+      },
+    });
+
+    const decoded = jwt.verify(res.body.token, process.env.JWT_SECRET!) as any;
+    expect(decoded.id).toBe(patientId);
+    expect(decoded.role).toBe('patient');
+    expect(decoded.exp - decoded.iat).toBe(7 * 24 * 60 * 60);
+  });
+
+  it('Blocks new payment attempts when PayU verification is pending or encounters a network error', async () => {
+    const patientId = 'pat_pending_verify';
+    const pendingTxnid = 'r_pending_verify_1';
+    const regToken = jwt.sign({ id: patientId, role: 'registration' }, process.env.JWT_SECRET!);
+
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValue({
+      id: patientId,
+      name: 'Meera Nair',
+      email: 'meera@example.com',
+      phone: '9876500003',
+      registrationPaymentStatus: 'PENDING',
+      registrationPaymentId: pendingTxnid,
+    });
+
+    (prisma.registrationPayment.findUnique as jest.Mock).mockResolvedValue({
+      txnid: pendingTxnid,
+      patientId,
+      amount: 10,
+      status: 'INITIATED',
+      mihpayid: null,
+    });
+
+    // 1. PayU returns ambiguous/in-progress status -> 409 VERIFY_PENDING, no new txnid
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        status: 1,
+        transaction_details: {
+          [pendingTxnid]: {
+            txnid: pendingTxnid,
+            status: 'pending',
+            amt: '10.00',
+            udf1: patientId,
+          },
+        },
+      }),
+    } as any);
+
+    const pendingRes = await request(app)
+      .post('/api/registration-payment/create-registration-payment')
+      .set('Authorization', `Bearer ${regToken}`);
+
+    expect(pendingRes.status).toBe(409);
+    expect(pendingRes.body.verificationPending).toBe(true);
+    expect(pendingRes.body.canRetry).toBe(false);
+    expect(prisma.registrationPayment.create).not.toHaveBeenCalled();
+    expect(prisma.registrationPayment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { txnid: pendingTxnid },
+        data: expect.objectContaining({ status: 'VERIFY_PENDING' }),
+      }),
+    );
+
+    // 2. Network timeout / unreachable PayU -> never treated as failure; returns 503 VERIFY_PENDING
+    global.fetch = jest.fn().mockRejectedValueOnce(new Error('Network timeout'));
+
+    const netErrRes = await request(app)
+      .post('/api/registration-payment/create-registration-payment')
+      .set('Authorization', `Bearer ${regToken}`);
+
+    expect(netErrRes.status).toBe(503);
+    expect(netErrRes.body.verificationPending).toBe(true);
+    expect(netErrRes.body.canRetry).toBe(false);
+    expect(prisma.registrationPayment.create).not.toHaveBeenCalled();
+  });
+
+  it('Prevents duplicate concurrent create-registration-payment requests from creating conflicting active transactions', async () => {
+    const patientId = 'pat_concurrent_1';
+    const regToken = jwt.sign({ id: patientId, role: 'registration' }, process.env.JWT_SECRET!);
+
+    (prisma.patient.findUnique as jest.Mock).mockImplementation(async (args: any) => {
+      if (args?.select?.name) {
+        await new Promise(resolve => setTimeout(resolve, 40));
+        return {
+          id: patientId,
+          name: 'Kiran Patel',
+          email: 'kiran@example.com',
+          phone: '9876500004',
+          registrationPaymentStatus: 'PENDING',
+          registrationPaymentId: null,
+        };
+      }
+      return { id: patientId };
+    });
+
+    (prisma.registrationPayment.create as jest.Mock).mockResolvedValue({ txnid: 'ok' });
+
+    const [res1, res2] = await Promise.all([
+      request(app)
+        .post('/api/registration-payment/create-registration-payment')
+        .set('Authorization', `Bearer ${regToken}`),
+      request(app)
+        .post('/api/registration-payment/create-registration-payment')
+        .set('Authorization', `Bearer ${regToken}`),
+    ]);
+
+    const statuses = [res1.status, res2.status].sort();
+    expect(statuses).toEqual([200, 409]);
+    expect(prisma.registrationPayment.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('Handles duplicate PayU callbacks idempotently without re-verifying or mutating already paid records', async () => {
+    const patientId = 'pat_dup_cb';
+    const txnid = 'r_dup_cb_1';
+    const key = process.env.PAYU_TEST_KEY!;
+    const salt = process.env.PAYU_TEST_SALT!;
+    const fields = {
+      key,
+      txnid,
+      amount: '10.00',
+      productinfo: 'ICH Meds Patient Registration',
+      firstname: 'Deepa',
+      email: 'deepa@example.com',
+      phone: '9876500005',
+      surl: 'https://sandbox-callback.ichmeds.in/r/s',
+      furl: 'https://sandbox-callback.ichmeds.in/r/f',
+      udf1: patientId,
+      udf2: '',
+      udf3: '',
+      udf4: '',
+      udf5: '',
+      service_provider: 'payu_paisa',
+    };
+
+    const reverseStr = `${salt}|success||||||||||${patientId}|${fields.email}|${fields.firstname}|${fields.productinfo}|${fields.amount}|${txnid}|${key}`;
+    const reverseHash = crypto.createHash('sha512').update(reverseStr).digest('hex');
+
+    (prisma.registrationPayment.findUnique as jest.Mock).mockResolvedValue({
+      txnid,
+      patientId,
+      amount: 10,
+      status: 'SUCCESS',
+      mihpayid: 'payu_mih_dup_1',
+      payuRequest: fields,
+      patient: { id: patientId, registrationPaymentStatus: 'PAID' },
+    });
+
+    global.fetch = jest.fn();
+
+    const dupRes = await request(app)
+      .post('/r/s')
+      .type('form')
+      .send({
+        key,
+        txnid,
+        amount: '10.00',
+        productinfo: fields.productinfo,
+        firstname: fields.firstname,
+        email: fields.email,
+        udf1: patientId,
+        status: 'success',
+        mihpayid: 'payu_mih_dup_1',
+        hash: reverseHash,
+      });
+
+    expect(dupRes.status).toBe(303);
+    expect(dupRes.headers.location).toContain(`/payment-success?txnid=${txnid}`);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(prisma.registrationPayment.update).not.toHaveBeenCalled();
+  });
+
+  it('Blocks unpaid PENDING patient access on protected routes even if holding a role=patient JWT', async () => {
+    const unpaidPatientJwt = jwt.sign(
+      { id: 'pat_still_pending', role: 'patient' },
+      process.env.JWT_SECRET!,
+      { expiresIn: '7d' },
+    );
+
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValue({
+      id: 'pat_still_pending',
+      registrationPaymentStatus: 'PENDING',
+    });
+
+    const res = await request(app)
+      .get('/api/protected-test')
+      .set('Authorization', `Bearer ${unpaidPatientJwt}`);
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('REGISTRATION_PAYMENT_REQUIRED');
+  });
+});

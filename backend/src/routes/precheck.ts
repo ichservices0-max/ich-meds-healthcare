@@ -1,8 +1,10 @@
 import { Router, Request, Response } from 'express';
 import prisma from '../lib/prisma';
-import { protectPatient, authenticateDoctor } from '../middleware/auth';
+import { authenticateUser } from '../middleware/auth';
 
 const router = Router();
+
+router.use(authenticateUser);
 
 // ─── POST /api/precheck/:appointmentId ──────────────────────────────────────────
 // Patients use this to submit their pre-check form
@@ -10,19 +12,25 @@ router.post('/:appointmentId', async (req: Request, res: Response): Promise<void
   try {
     const { appointmentId } = req.params;
     const { symptoms, vitalSigns, medicalHistory } = req.body;
+    const userId = req.user!.id;
 
     if (!appointmentId || appointmentId === 'undefined') {
       res.status(400).json({ error: 'Invalid appointment ID.' });
       return;
     }
 
-    // Verify appointment exists
+    // Verify appointment exists and belongs to the authenticated patient
     const appointment = await prisma.appointment.findUnique({
       where: { id: appointmentId },
     });
 
     if (!appointment) {
       res.status(404).json({ error: 'Appointment not found.' });
+      return;
+    }
+
+    if (appointment.patientId !== userId && appointment.doctorId !== userId) {
+      res.status(403).json({ error: 'You are not authorized to update this pre-check.' });
       return;
     }
 
@@ -46,14 +54,27 @@ router.post('/:appointmentId', async (req: Request, res: Response): Promise<void
 });
 
 // ─── GET /api/precheck/:appointmentId ───────────────────────────────────────────
-// Both Patients and Doctors can view the pre-check info
+// Both Patients and Doctors of the appointment can view the pre-check info
 router.get('/:appointmentId', async (req: Request, res: Response): Promise<void> => {
   try {
     const { appointmentId } = req.params;
+    const userId = req.user!.id;
 
-    // Optional: we can secure this by checking if the user requesting is either
-    // the patient or the doctor of this appointment, but we need to know the role.
-    // For simplicity, we just look up the PreCheck by appointmentId.
+    const appointment = await prisma.appointment.findUnique({
+      where: { id: appointmentId },
+      select: { patientId: true, doctorId: true },
+    });
+
+    if (!appointment) {
+      res.status(404).json({ error: 'Appointment not found.' });
+      return;
+    }
+
+    if (appointment.patientId !== userId && appointment.doctorId !== userId) {
+      res.status(403).json({ error: 'You are not authorized to view this pre-check.' });
+      return;
+    }
+
     const preCheck = await prisma.preCheck.findUnique({
       where: { appointmentId },
     });

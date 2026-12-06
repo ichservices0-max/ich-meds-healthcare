@@ -17,7 +17,7 @@ import { ClipboardList } from 'lucide-react'
 type Tab = 'upcoming' | 'past' | 'cancelled'
 
 const MOCK_DOCTOR: Doctor = {
-  id: '1', name: 'Dr. Sarah Mitchell', specialty: 'Cardiologist', city: 'New York',
+  _id: '1', name: 'Dr. Sarah Mitchell', specialty: 'Cardiologist', city: 'New York',
   rating: 4.9, reviewCount: 312, fee: 120, availableSlots: 5, isOnline: true, isVerified: true, experience: 12,
 }
 
@@ -41,25 +41,28 @@ export default function AppointmentsPage() {
       .finally(() => setIsLoading(false))
   }, [])
 
+  const UPCOMING_STATUSES = ['WAITING', 'IN_PROGRESS', 'PENDING', 'CONFIRMED', 'CALLED', 'IN_CONSULTATION']
+
   const tabs = [
-    { key: 'WAITING', label: 'Upcoming', count: appointments.filter((a) => ['WAITING', 'IN_PROGRESS', 'PENDING'].includes(a.status)).length },
+    { key: 'WAITING', label: 'Upcoming', count: appointments.filter((a) => UPCOMING_STATUSES.includes(a.status)).length },
     { key: 'COMPLETED', label: 'Completed', count: appointments.filter((a) => a.status === 'COMPLETED').length },
-    { key: 'CANCELLED', label: 'Cancelled', count: appointments.filter((a) => a.status === 'CANCELLED' || a.status === 'REJECTED').length },
+    { key: 'CANCELLED', label: 'Cancelled', count: appointments.filter((a) => ['CANCELLED', 'REJECTED', 'NO_SHOW'].includes(a.status)).length },
   ] as const
 
   const filtered = appointments.filter((a) => {
-    if (tab === 'WAITING') return ['WAITING', 'IN_PROGRESS', 'PENDING'].includes(a.status)
+    if (tab === 'WAITING') return UPCOMING_STATUSES.includes(a.status)
     if (tab === 'COMPLETED') return a.status === 'COMPLETED'
-    return a.status === 'CANCELLED' || a.status === 'REJECTED'
+    return ['CANCELLED', 'REJECTED', 'NO_SHOW'].includes(a.status)
   })
 
-  async function handleCancel(id: string) {
+  async function handleCancel(id?: string) {
+    if (!id) return
     if (!confirm('Are you sure you want to cancel this appointment?')) return
     try {
       await appointmentsApi.cancel(id)
-      setAppointments((prev) => prev.map((a) => a.id === id ? { ...a, status: 'CANCELLED' } : a))
-    } catch {
-      setAppointments((prev) => prev.map((a) => a.id === id ? { ...a, status: 'CANCELLED' } : a))
+      setAppointments((prev) => prev.map((a) => (a.id === id || a._id === id) ? { ...a, status: 'CANCELLED' } : a))
+    } catch (err: any) {
+      alert(err?.response?.data?.error || 'Could not cancel appointment.')
     }
   }
 
@@ -112,7 +115,7 @@ export default function AppointmentsPage() {
               </div>
               <p className="text-ink-600 font-semibold text-lg">No {tab} appointments</p>
               <p className="text-ink-400 text-sm mt-1">You're all caught up for now.</p>
-              {tab === ('upcoming' as any) && (
+              {tab === 'WAITING' && (
                 <Link href="/dashboard/doctors" className="btn-primary mt-6 inline-flex items-center gap-2 text-sm shadow-sm">
                   <Plus className="w-4 h-4" /> Book Appointment
                 </Link>
@@ -123,7 +126,7 @@ export default function AppointmentsPage() {
               const avatarUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(appt.doctor.name)}&background=4F46E5&color=fff&size=64`
               return (
                 <motion.div
-                  key={appt.id || appt.id}
+                  key={appt.id || appt._id}
                   initial={{ opacity: 0, y: 16 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.07 }}
@@ -153,7 +156,9 @@ export default function AppointmentsPage() {
                         </span>
                         <span className="flex items-center gap-2">
                           <Calendar className="w-4 h-4 text-ink-400" />
-                          {new Date(appt.session.date).toLocaleDateString('en-US', { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })}
+                          {(appt.session?.date || appt.date)
+                            ? new Date((appt.session?.date || appt.date)!).toLocaleDateString('en-US', { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })
+                            : 'Scheduled'}
                         </span>
                         <span className="flex items-center gap-2">
                           <Clock className="w-4 h-4 text-ink-400" />
@@ -174,18 +179,18 @@ export default function AppointmentsPage() {
                         </div>
                       )}
 
-                      {appt.prescription && (
+                      {(appt.prescriptions || appt.prescription) && (
                         <div className="mt-4 p-4 bg-emerald-50 rounded-xl border border-emerald-100">
                           <div className="flex items-center gap-2 mb-2">
                             <FileText className="w-5 h-5 text-emerald-600" />
                             <h4 className="font-bold text-emerald-800">Digital Prescription Available</h4>
                           </div>
                           <div className="text-sm text-emerald-700 bg-white p-4 rounded-lg border border-emerald-200 shadow-sm font-mono whitespace-pre-wrap mt-3">
-                            {appt.prescription.digitalText}
+                            {(appt.prescriptions || appt.prescription)?.digitalText}
                           </div>
-                          {appt.prescription.imageUrl && (
+                          {(appt.prescriptions || appt.prescription)?.imageUrl && (
                             <a 
-                              href={`http://localhost:5000${appt.prescription.imageUrl}`} 
+                              href={`${(process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in').replace(/\/+$/, '')}${(appt.prescriptions || appt.prescription)?.imageUrl}`} 
                               target="_blank" 
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-2 text-emerald-600 font-semibold text-sm mt-3 hover:underline"
@@ -197,39 +202,39 @@ export default function AppointmentsPage() {
                       )}
 
                       {/* Action buttons */}
-                      {(appt.status === 'WAITING' || appt.status === 'IN_PROGRESS') && (
+                      {UPCOMING_STATUSES.includes(appt.status) && (
                         <div className="flex flex-wrap items-center gap-3 mt-5 pt-5 border-t border-ink-100">
                           <Link
-                            href={`/dashboard/appointments/queue?id=${appt.id || appt.id}`}
+                            href={`/dashboard/appointments/queue?id=${appt.id || appt._id}`}
                             className="btn-primary flex items-center gap-2 text-sm py-2 px-4 bg-primary-600 text-white"
                           >
                             <Clock className="w-4 h-4" /> Live Queue Tracker
                           </Link>
                           
                           <button
-                            onClick={() => setPreCheckAppointmentId(appt.id || appt.id)}
+                            onClick={() => setPreCheckAppointmentId(appt.id || appt._id || null)}
                             className="btn-secondary flex items-center gap-2 text-sm py-2 px-4 bg-white border border-primary-200 text-primary-700 hover:bg-primary-50"
                           >
                             <ClipboardList className="w-4 h-4" /> Fill Pre-Check
                           </button>
                           
                           <button
-                            onClick={() => { setChatDoctor(appt.doctor); setChatRoomId(appt.id || appt.id || '') }}
+                            onClick={() => { setChatDoctor(appt.doctor); setChatRoomId(appt.id || appt._id || '') }}
                             className="btn-secondary flex items-center gap-2 text-sm py-2 px-4 bg-white"
                           >
                             <MessageSquare className="w-4 h-4" /> Message
                           </button>
                           
-                          {appt.status === 'IN_PROGRESS' && appt.type === 'video' && (
+                          {(appt.status === 'IN_PROGRESS' || appt.status === 'IN_CONSULTATION' || appt.status === 'CALLED') && appt.type === 'video' && (
                             <button
-                              onClick={() => { setVideoDoctor(appt.doctor); setVideoRoomId(appt.roomId || `video-${appt.id}`) }}
+                              onClick={() => { setVideoDoctor(appt.doctor); setVideoRoomId(appt.roomId || appt.id || appt._id || '') }}
                               className="btn-primary flex items-center gap-2 text-sm py-2 px-4 shadow-sm shadow-glow-indigo bg-gradient-to-r from-primary-600 to-accent-600 text-white border-0"
                             >
                               <Video className="w-4 h-4" /> Join Video Call
                             </button>
                           )}
                           <button
-                            onClick={() => handleCancel(appt.id || appt.id)}
+                            onClick={() => handleCancel(appt.id || appt._id)}
                             className="text-red-500 hover:text-red-700 text-sm font-semibold px-4 ml-auto"
                           >
                             Cancel

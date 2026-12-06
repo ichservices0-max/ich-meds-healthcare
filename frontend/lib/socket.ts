@@ -9,7 +9,7 @@ let socket: Socket | null = null
 export function getSocket(): Socket {
   if (!socket) {
     const token = getToken()
-    socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:5000', {
+    socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in', {
       auth: { token },
       transports: ['websocket', 'polling'],
       reconnection: true,

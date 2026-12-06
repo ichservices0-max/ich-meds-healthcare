@@ -185,10 +185,10 @@ export default function DashboardHome() {
       </motion.div>
 
       {/* ===== Live Queue Tracker (Only shows if appointment is today) ===== */}
-      {appointments.some(a => new Date(a.date).setHours(0,0,0,0) === new Date().setHours(0,0,0,0) && a.session) && (
+      {appointments.some(a => { const d = a.session?.date || a.date; return Boolean(d && new Date(d).setHours(0,0,0,0) === new Date().setHours(0,0,0,0) && a.session); }) && (
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }}>
           <LiveQueueTracker 
-            appointment={appointments.find(a => new Date(a.date).setHours(0,0,0,0) === new Date().setHours(0,0,0,0) && a.session)!} 
+            appointment={appointments.find(a => { const d = a.session?.date || a.date; return Boolean(d && new Date(d).setHours(0,0,0,0) === new Date().setHours(0,0,0,0) && a.session); })!} 
           />
         </motion.div>
       )}
@@ -237,11 +237,11 @@ export default function DashboardHome() {
                     <div className="flex items-center gap-4 mt-2">
                       <span className="flex items-center gap-1.5 text-xs text-ink-500">
                         <Clock className="w-3.5 h-3.5" />
-                        {appt.time}
+                        {appt.session?.startTime || appt.time || appt.session?.sessionType}
                       </span>
                       <span className="flex items-center gap-1.5 text-xs text-ink-500">
                         <Calendar className="w-3.5 h-3.5" />
-                        {new Date(appt.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                        {(appt.session?.date || appt.date) ? new Date((appt.session?.date || appt.date)!).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Scheduled'}
                       </span>
                       {appt.type === 'video' ? (
                         <span className="flex items-center gap-1.5 text-xs text-accent-600 font-medium">
@@ -275,10 +275,11 @@ export default function DashboardHome() {
           </div>
           <div className="space-y-3">
             {notifications.map((notif) => {
-              const iconMap = { appointment: Calendar, message: MessageSquare, reminder: Clock, system: Stethoscope }
+              const iconMap: Record<string, any> = { appointment: Calendar, APPOINTMENT: Calendar, message: MessageSquare, reminder: Clock, system: Stethoscope }
               const Icon = iconMap[notif.type] || Stethoscope
-              const colorMap = { 
-                appointment: 'text-primary-600 bg-primary-50 border-primary-100', 
+              const colorMap: Record<string, string> = { 
+                appointment: 'text-primary-600 bg-primary-50 border-primary-100',
+                APPOINTMENT: 'text-primary-600 bg-primary-50 border-primary-100',
                 message: 'text-emerald-600 bg-emerald-50 border-emerald-100', 
                 reminder: 'text-gold-600 bg-gold-50 border-gold-100', 
                 system: 'text-ink-500 bg-ink-50 border-ink-100' 
@@ -291,14 +292,14 @@ export default function DashboardHome() {
                   {!notif.isRead && (
                     <span className="absolute top-4 right-4 w-2 h-2 bg-primary-500 rounded-full" />
                   )}
-                  <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${colorMap[notif.type]}`}>
+                  <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${colorMap[notif.type] || colorMap.system}`}>
                     <Icon className="w-4.5 h-4.5" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className={`text-sm font-semibold ${notif.isRead ? 'text-ink-600' : 'text-ink-800'}`}>
                       {notif.title}
                     </p>
-                    <p className="text-xs text-ink-500 mt-0.5 leading-snug line-clamp-2">{notif.message}</p>
+                    <p className="text-xs text-ink-500 mt-0.5 leading-snug line-clamp-2">{notif.body || notif.message}</p>
                     <p className="text-[11px] font-medium text-ink-400 mt-1.5">
                       {new Date(notif.createdAt).toLocaleDateString() === new Date().toLocaleDateString() 
                         ? new Date(notif.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })

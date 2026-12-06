@@ -16,10 +16,7 @@ router.get('/specialties', async (_req: Request, res: Response): Promise<void> =
     res.status(200).json({ specialties: specialties.map((s) => s.specialty) });
   } catch (error) {
     console.error('Get specialties error:', error);
-
-    res.status(500).json({
-      error: 'Could not fetch specialties.',
-    });
+    res.status(500).json({ error: 'Could not fetch specialties.' });
   }
 });
 
@@ -46,26 +43,6 @@ router.get('/search', async (req: Request, res: Response): Promise<void> => {
     const useGeo = parsedLat !== null && parsedLng !== null && !isNaN(parsedLat) && !isNaN(parsedLng);
 
     if (useGeo) {
-      // Haversine distance via raw SQL
-      // Build dynamic WHERE clauses
-      const conditions: string[] = [
-        `d."membershipStatus" = 'ACTIVE'`,
-        `(6371 * acos(
-            cos(radians(${parsedLat})) * cos(radians(d.lat)) *
-            cos(radians(d.lng) - radians(${parsedLng})) +
-            sin(radians(${parsedLat})) * sin(radians(d.lat))
-          )) <= ${radiusKm}`,
-      ];
-
-      if (specialty) {
-        conditions.push(`d.specialty = '${specialty.replace(/'/g, "''")}'`);
-      }
-      if (city) {
-        conditions.push(`LOWER(d.city) LIKE LOWER('%${city.replace(/'/g, "''")}%')`);
-      }
-
-      const whereClause = `WHERE ${conditions.join(' AND ')}`;
-
       type DoctorRow = {
         id: string;
         name: string;
@@ -82,27 +59,50 @@ router.get('/search', async (req: Request, res: Response): Promise<void> => {
         distance: number;
       };
 
-      const doctors = await prisma.$queryRawUnsafe<DoctorRow[]>(`
+      const specialtyFilter = specialty || null;
+      const cityFilter = city ? `%${city}%` : null;
+
+      const doctors = await prisma.$queryRaw<DoctorRow[]>`
         SELECT
           d.id, d.name, d.specialty, d.city, d.lat, d.lng,
-          d.imageUrl as profileImage, d.rating, d.reviewCount,
-          d.fee as consultationFee, d.experience, d.isOnline,
+          d."imageUrl" AS "profileImage", d.rating, d."reviewCount",
+          d.fee AS "consultationFee", d.experience, d."isOnline",
           (6371 * acos(
-            cos(radians(${parsedLat})) * cos(radians(d.lat)) *
-            cos(radians(d.lng) - radians(${parsedLng})) +
-            sin(radians(${parsedLat})) * sin(radians(d.lat))
+            LEAST(1.0, GREATEST(-1.0,
+              cos(radians(${parsedLat})) * cos(radians(d.lat)) *
+              cos(radians(d.lng) - radians(${parsedLng})) +
+              sin(radians(${parsedLat})) * sin(radians(d.lat))
+            ))
           )) AS distance
-        FROM "Doctor" d
-        ${whereClause}
+        FROM "doctors" d
+        WHERE d."verificationStatus" IN ('APPROVED', 'VERIFIED')
+          AND (${specialtyFilter}::text IS NULL OR d.specialty = ${specialtyFilter})
+          AND (${cityFilter}::text IS NULL OR LOWER(d.city) LIKE LOWER(${cityFilter}))
+          AND (6371 * acos(
+            LEAST(1.0, GREATEST(-1.0,
+              cos(radians(${parsedLat})) * cos(radians(d.lat)) *
+              cos(radians(d.lng) - radians(${parsedLng})) +
+              sin(radians(${parsedLat})) * sin(radians(d.lat))
+            ))
+          )) <= ${radiusKm}
         ORDER BY distance ASC
         LIMIT ${limitNum} OFFSET ${offset}
-      `);
+      `;
 
-      const countResult = await prisma.$queryRawUnsafe<[{ total: bigint }]>(`
+      const countResult = await prisma.$queryRaw<[{ total: bigint }]>`
         SELECT COUNT(*) AS total
-        FROM "Doctor" d
-        ${whereClause}
-      `);
+        FROM "doctors" d
+        WHERE d."verificationStatus" IN ('APPROVED', 'VERIFIED')
+          AND (${specialtyFilter}::text IS NULL OR d.specialty = ${specialtyFilter})
+          AND (${cityFilter}::text IS NULL OR LOWER(d.city) LIKE LOWER(${cityFilter}))
+          AND (6371 * acos(
+            LEAST(1.0, GREATEST(-1.0,
+              cos(radians(${parsedLat})) * cos(radians(d.lat)) *
+              cos(radians(d.lng) - radians(${parsedLng})) +
+              sin(radians(${parsedLat})) * sin(radians(d.lat))
+            ))
+          )) <= ${radiusKm}
+      `;
 
       const total = Number(countResult[0]?.total ?? 0);
 
@@ -119,7 +119,9 @@ router.get('/search', async (req: Request, res: Response): Promise<void> => {
     }
 
     // Non-geo search (Prisma ORM)
-    const where: Record<string, unknown> = { membershipStatus: 'ACTIVE' };
+    const where: Record<string, unknown> = {
+      verificationStatus: { in: ['APPROVED', 'VERIFIED'] },
+    };
     if (specialty) where.specialty = specialty;
     if (city) where.city = { contains: city, mode: 'insensitive' };
 
@@ -168,8 +170,32 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
     const { id } = req.params;
 
     const doctor = await prisma.doctor.findFirst({
-      where: { id, membershipStatus: 'ACTIVE' },
-      include: {
+      where: {
+        id,
+        verificationStatus: { in: ['APPROVED', 'VERIFIED'] },
+      },
+      select: {
+        id: true,
+        name: true,
+        specialty: true,
+        qualification: true,
+        degree: true,
+        experience: true,
+        clinicName: true,
+        clinicAddress: true,
+        city: true,
+        state: true,
+        country: true,
+        lat: true,
+        lng: true,
+        rating: true,
+        reviewCount: true,
+        fee: true,
+        bio: true,
+        imageUrl: true,
+        languagesSpoken: true,
+        verificationStatus: true,
+        isOnline: true,
         sessions: {
           orderBy: { date: 'asc' },
         },

@@ -133,7 +133,18 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
         ]
       },
       include: {
-        doctor: true,
+        doctor: {
+          select: {
+            id: true,
+            name: true,
+            specialty: true,
+            imageUrl: true,
+            city: true,
+            fee: true,
+            clinicName: true,
+            clinicAddress: true,
+          },
+        },
         session: true,
         prescriptions: true,
         messages: {

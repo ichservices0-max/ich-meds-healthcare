@@ -62,8 +62,23 @@ const storage = multer.diskStorage({
   },
 });
 
+const ALLOWED_CHAT_MIME_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+];
+
 const upload = multer({
   storage,
+  fileFilter: (_req, file, cb) => {
+    if (ALLOWED_CHAT_MIME_TYPES.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only JPG, PNG, WEBP, and PDF files are allowed in chat.'));
+    }
+  },
   limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
 });
 

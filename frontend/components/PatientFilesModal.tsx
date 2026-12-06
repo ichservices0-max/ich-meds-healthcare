@@ -19,7 +19,8 @@ interface MedicalRecord {
   fileName: string;
   fileUrl: string;
   fileSize: number;
-  uploadedAt: string;
+  uploadedAt?: string;
+  createdAt?: string;
   doctorId?: string;
 }
 
@@ -199,7 +200,7 @@ export default function PatientFilesModal({ isOpen, onClose, patientId, patientN
                           <span>&bull;</span>
                           <span>{formatBytes(record.fileSize)}</span>
                           <span>&bull;</span>
-                          <span>{new Date(record.uploadedAt).toLocaleDateString()}</span>
+                          <span>{new Date(record.createdAt || record.uploadedAt || Date.now()).toLocaleDateString()}</span>
                         </div>
                         <div className="mt-2 text-xs font-semibold">
                           {isUploader ? (

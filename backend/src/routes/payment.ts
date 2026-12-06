@@ -27,6 +27,11 @@ router.post('/create-payment', protectPatient, async (req: Request, res: Respons
       return;
     }
 
+    if (appointment.paymentStatus === 'PAID') {
+      res.status(409).json({ error: 'This appointment is already paid.' });
+      return;
+    }
+
     const amount = appointment.fee ?? appointment.doctor.fee;
     // Validate the amount – must be a finite number greater than zero
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -36,9 +41,11 @@ router.post('/create-payment', protectPatient, async (req: Request, res: Respons
     // Format amount for PayU (two decimal places)
     const formattedAmount = Number(amount).toFixed(2);
 
+    const isSandbox = (process.env.PAYU_ENV || 'production').trim().toLowerCase() === 'sandbox';
+    const payuUrl = isSandbox ? 'https://test.payu.in/_payment' : 'https://secure.payu.in/_payment';
     const txnid = `txn_${appointmentId.substring(0,8)}_${Date.now()}`;
-    const key = process.env.PAYU_KEY || '';
-    const salt = process.env.PAYU_SALT || '';
+    const key = (isSandbox ? process.env.PAYU_TEST_KEY : process.env.PAYU_KEY) || process.env.PAYU_KEY || '';
+    const salt = (isSandbox ? process.env.PAYU_TEST_SALT : process.env.PAYU_SALT) || process.env.PAYU_SALT || '';
     
     // UDF1 = appointmentId
     const productinfo = 'Appointment';
@@ -90,12 +97,18 @@ router.post('/create-payment', protectPatient, async (req: Request, res: Respons
       },
     });
 
-    res.status(200).json({ success: true, fields: payuFields });
+    res.status(200).json({ success: true, paymentUrl: payuUrl, fields: payuFields });
   } catch (err) {
     console.error('PayU create-payment error:', err);
     res.status(500).json({ error: 'Payment initialization failed' });
   }
 });
+
+const safeEqualHex = (a: string, b: string): boolean => {
+  const left = Buffer.from(String(a || '').toLowerCase(), 'utf8');
+  const right = Buffer.from(String(b || '').toLowerCase(), 'utf8');
+  return left.length > 0 && left.length === right.length && crypto.timingSafeEqual(left, right);
+};
 
 // Helper for reverse hash verification
 export function verifyReverseHash(body: any, salt: string): boolean {
@@ -107,17 +120,18 @@ export function verifyReverseHash(body: any, salt: string): boolean {
   if (body.additionalCharges) {
       const hashStringWithCharges = `${body.additionalCharges}|${salt}|${status}||||||${udf5 || ''}|${udf4 || ''}|${udf3 || ''}|${udf2 || ''}|${udf1 || ''}|${email}|${firstname}|${productinfo}|${amount}|${txnid}|${key}`;
       const computedHashWithCharges = crypto.createHash('sha512').update(hashStringWithCharges).digest('hex');
-      return computedHash === hash || computedHashWithCharges === hash;
+      return safeEqualHex(computedHash, hash) || safeEqualHex(computedHashWithCharges, hash);
   }
   
-  return computedHash === hash;
+  return safeEqualHex(computedHash, hash);
 }
 
 // POST /api/payment/success
 router.post('/success', express.urlencoded({ extended: true }), async (req: Request, res: Response): Promise<void> => {
   try {
-    const salt = process.env.PAYU_SALT || '';
-    const key = process.env.PAYU_KEY || '';
+    const isSandbox = (process.env.PAYU_ENV || 'production').trim().toLowerCase() === 'sandbox';
+    const salt = (isSandbox ? process.env.PAYU_TEST_SALT : process.env.PAYU_SALT) || process.env.PAYU_SALT || '';
+    const key = (isSandbox ? process.env.PAYU_TEST_KEY : process.env.PAYU_KEY) || process.env.PAYU_KEY || '';
     
     const isValid = verifyReverseHash(req.body, salt);
     if (!isValid) {
@@ -139,15 +153,15 @@ router.post('/success', express.urlencoded({ extended: true }), async (req: Requ
     }
 
     // Verify amount matches exactly
-    if (parseFloat(amount) !== payment.amount) {
+    if (Number(amount).toFixed(2) !== Number(payment.amount).toFixed(2)) {
       res.status(400).send('Amount mismatch');
       return;
     }
 
-    const frontendUrl = process.env.FRONTEND_URL?.split(',')[0] || 'http://localhost:3000';
+    const frontendUrl = process.env.FRONTEND_URL?.split(',').map(u => u.trim()).find(u => u.startsWith('https://')) || process.env.FRONTEND_URL?.split(',')[0]?.trim() || 'http://localhost:3000';
 
     if (payment.status === 'SUCCESS') {
-      res.redirect(`${frontendUrl}/payment-success?txnid=${txnid}`);
+      res.redirect(`${frontendUrl}/payment-success?txnid=${txnid}&type=appointment`);
       return;
     }
 
@@ -162,11 +176,11 @@ router.post('/success', express.urlencoded({ extended: true }), async (req: Requ
           data: { paymentStatus: 'PAID', status: 'CONFIRMED' },
         })
       ]);
-      res.redirect(`${frontendUrl}/payment-success?txnid=${txnid}`);
+      res.redirect(`${frontendUrl}/payment-success?txnid=${txnid}&type=appointment`);
       return;
     }
 
-    res.redirect(`${frontendUrl}/payment-failure?txnid=${txnid}`);
+    res.redirect(`${frontendUrl}/payment-failure?txnid=${txnid}&type=appointment`);
   } catch (err) {
     console.error('PayU success error:', err);
     res.status(500).send('Internal Server Error');

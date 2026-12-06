@@ -17,7 +17,10 @@ const upload = multer({ storage });
 
 // Helper to generate JWT
 const generateToken = (id: string, role: string) => {
-  const secret = process.env.JWT_SECRET || 'hc-jwt-secret-2026-antigravity-secure-key-xK9mP2';
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('JWT_SECRET is not configured');
+  }
   return jwt.sign({ id, role }, secret, {
     expiresIn: '7d',
   });
@@ -117,6 +120,7 @@ router.post(
           imageUrl,
           documents,
           verificationStatus: 'PENDING',
+          membershipStatus: 'ACTIVE',
         },
       });
 
@@ -221,26 +225,6 @@ router.post('/verify-firebase', authIpLimiter, authAccountLimiter, async (req, r
   } catch (error: any) {
     console.error('Firebase Verify Error:', error);
     res.status(401).json({ error: 'Invalid or expired OTP token' });
-  }
-});
-
-// @route   PATCH /api/doctor/auth/pay-membership
-// @desc    Activate doctor membership
-router.patch('/pay-membership', authenticateDoctor, async (req, res) => {
-  try {
-    const doctor = await prisma.doctor.update({
-      where: { id: req.user.id },
-      data: {
-        membershipStatus: 'ACTIVE',
-        membershipPaidAt: new Date(),
-      },
-    });
-    
-    const { passwordHash: _, ...doctorData } = doctor;
-    res.json({ success: true, doctor: doctorData });
-  } catch (error: any) {
-    console.error('Pay Membership Error:', error);
-    res.status(500).json({ error: 'Server error updating membership' });
   }
 });
 

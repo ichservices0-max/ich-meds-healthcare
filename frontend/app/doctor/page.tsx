@@ -19,7 +19,8 @@ export default function DoctorDashboard() {
   const fetchDashboardData = async () => {
     try {
       const token = localStorage.getItem('doctorToken');
-      const res = await axios.get(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in'}/api/doctor/appointments`, {
+      const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in').replace(/\/+$/, '');
+      const res = await axios.get(`${baseUrl}/api/doctor/appointments`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = res.data;
@@ -46,7 +47,8 @@ export default function DoctorDashboard() {
   const updateAppointmentStatus = async (id: string, status: string) => {
     try {
       const token = localStorage.getItem('doctorToken');
-      await axios.put(`${process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in'}/api/doctor/appointments/${id}/status`, 
+      const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in').replace(/\/+$/, '');
+      await axios.put(`${baseUrl}/api/doctor/appointments/${id}/status`, 
         { status },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -81,7 +83,7 @@ export default function DoctorDashboard() {
           <p className="text-[15px] text-ink-400 mt-1">Here's what's happening with your practice today.</p>
         </div>
         <div>
-          <span className={doctor?.verificationStatus === 'VERIFIED' ? 'badge-success' : 'badge-warning'}>
+          <span className={(doctor?.verificationStatus === 'APPROVED' || doctor?.verificationStatus === 'VERIFIED') ? 'badge-success' : 'badge-warning'}>
             {doctor?.verificationStatus}
           </span>
         </div>
