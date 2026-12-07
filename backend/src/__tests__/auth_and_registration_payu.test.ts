@@ -931,4 +931,47 @@ describe('Auth, Security & PayU Sandbox Registration Tests', () => {
       process.env.FRONTEND_URL = prevFrontend;
     }
   });
+
+  it('Allows POST PayU callbacks from https://secure.payu.in on /r/s and /r/f while rejecting that origin on normal API routes', async () => {
+    const prevVercel = process.env.VERCEL;
+    process.env.VERCEL = '1';
+
+    try {
+      let delegate: any = null;
+      jest.isolateModules(() => {
+        delegate = require('../server').corsOptionsDelegate;
+      });
+
+      const runDelegate = (method: string, path: string, origin?: string) =>
+        new Promise<{ err: Error | null; opts: any }>((resolve) => {
+          delegate(
+            {
+              method,
+              path,
+              url: path,
+              headers: origin ? { origin } : {},
+            },
+            (err: Error | null, opts: any) => resolve({ err, opts }),
+          );
+        });
+
+      const allowedSuccess = await runDelegate('POST', '/r/s', 'https://secure.payu.in');
+      expect(allowedSuccess.err).toBeNull();
+      expect(allowedSuccess.opts).toEqual({ origin: true, credentials: false });
+
+      const allowedFailure = await runDelegate('POST', '/r/f', 'https://secure.payu.in');
+      expect(allowedFailure.err).toBeNull();
+      expect(allowedFailure.opts).toEqual({ origin: true, credentials: false });
+
+      const allowedSandbox = await runDelegate('POST', '/r/s', 'https://test.payu.in');
+      expect(allowedSandbox.err).toBeNull();
+      expect(allowedSandbox.opts).toEqual({ origin: true, credentials: false });
+
+      const blockedApi = await runDelegate('POST', '/api/auth/login', 'https://secure.payu.in');
+      expect(blockedApi.err).toBeInstanceOf(Error);
+      expect(blockedApi.err?.message).toContain('CORS policy');
+    } finally {
+      process.env.VERCEL = prevVercel;
+    }
+  });
 });

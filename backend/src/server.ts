@@ -36,32 +36,71 @@ app.use(helmet({
   contentSecurityPolicy: false, // CSP disabled to not interfere with Firebase Auth / Agora WebRTC if not configured perfectly
 }));
 
-// â”€â”€â”€ CORS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── CORS ─────────────────────────────────────────────────────────────────────
 const allowedOrigins = (process.env.FRONTEND_URL ?? 'http://localhost:3000,https://frontend-kappa-liard-40.vercel.app')
   .split(',')
   .map((o) => o.trim());
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      // Allow requests with no origin (e.g. mobile, curl, server-to-server)
-      if (!origin) return callback(null, true);
-      if (
-        allowedOrigins.includes(origin) ||
-        origin.endsWith('.vercel.app') ||
-        origin.endsWith('ichmeds.in') ||
-        origin.includes('localhost')
-      ) {
-        callback(null, true);
-      } else {
-        callback(new Error(`CORS policy: Origin ${origin} not allowed`));
-      }
-    },
+const payuCallbackPaths = new Set([
+  '/r/s',
+  '/r/f',
+  '/r/success',
+  '/r/failure',
+  '/registration-payment/s',
+  '/registration-payment/f',
+  '/registration-payment/success',
+  '/registration-payment/failure',
+  '/api/registration-payment/s',
+  '/api/registration-payment/f',
+  '/api/registration-payment/success',
+  '/api/registration-payment/failure',
+  '/payment/success',
+  '/payment/failure',
+  '/api/payment/success',
+  '/api/payment/failure',
+]);
+
+const payuCallbackOrigins = new Set([
+  'https://secure.payu.in',
+  'https://test.payu.in',
+  'null',
+]);
+
+export const corsOptionsDelegate: cors.CorsOptionsDelegate<express.Request> = (req, callback) => {
+  const origin = req.headers.origin;
+  const requestPath = (req.path || req.url.split('?')[0] || '').replace(/\/+$/, '') || '/';
+  const isPayUCallback = req.method === 'POST' && payuCallbackPaths.has(requestPath);
+
+  if (isPayUCallback && (!origin || payuCallbackOrigins.has(origin))) {
+    callback(null, { origin: true, credentials: false });
+    return;
+  }
+
+  const baseOptions: cors.CorsOptions = {
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
-  }),
-);
+  };
+
+  // Allow requests with no origin (e.g. mobile, curl, server-to-server)
+  if (!origin) {
+    callback(null, { ...baseOptions, origin: true });
+    return;
+  }
+
+  if (
+    allowedOrigins.includes(origin) ||
+    origin.endsWith('.vercel.app') ||
+    origin.endsWith('ichmeds.in') ||
+    origin.includes('localhost')
+  ) {
+    callback(null, { ...baseOptions, origin: true });
+  } else {
+    callback(new Error(`CORS policy: Origin ${origin} not allowed`));
+  }
+};
+
+app.use(cors(corsOptionsDelegate));
 
 // â”€â”€â”€ Body Parsers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.use(express.json({ limit: '10mb' }));
