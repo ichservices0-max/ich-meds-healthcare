@@ -692,4 +692,243 @@ describe('Auth, Security & PayU Sandbox Registration Tests', () => {
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('REGISTRATION_PAYMENT_REQUIRED');
   });
+
+  it('Rejects /r/s callback with invalid reverse hash without updating payment or patient', async () => {
+    const patientId = 'pat_bad_hash';
+    const txnid = 'r_bad_hash_1';
+    const key = process.env.PAYU_TEST_KEY!;
+
+    global.fetch = jest.fn();
+
+    const res = await request(app)
+      .post('/r/s')
+      .type('form')
+      .send({
+        key,
+        txnid,
+        amount: '10.00',
+        productinfo: 'ICH Meds Patient Registration',
+        firstname: 'Rohan',
+        email: 'rohan@example.com',
+        udf1: patientId,
+        status: 'success',
+        hash: 'invalid_tampered_hash',
+      });
+
+    expect(res.status).toBe(400);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(prisma.registrationPayment.update).not.toHaveBeenCalled();
+    expect(prisma.patient.update).not.toHaveBeenCalled();
+  });
+
+  it('Rejects /r/s callback when amount does not match ₹10.00 even with a valid hash', async () => {
+    const patientId = 'pat_bad_amt';
+    const txnid = 'r_bad_amt_1';
+    const key = process.env.PAYU_TEST_KEY!;
+    const salt = process.env.PAYU_TEST_SALT!;
+    const fields = {
+      key,
+      txnid,
+      amount: '10.00',
+      productinfo: 'ICH Meds Patient Registration',
+      firstname: 'Rohan',
+      email: 'rohan@example.com',
+      phone: '9876543210',
+      surl: 'https://sandbox-callback.ichmeds.in/r/s',
+      furl: 'https://sandbox-callback.ichmeds.in/r/f',
+      udf1: patientId,
+      udf2: '',
+      udf3: '',
+      udf4: '',
+      udf5: '',
+      service_provider: 'payu_paisa',
+    };
+
+    const tamperedAmount = '1.00';
+    const reverseStr = `${salt}|success||||||||||${patientId}|${fields.email}|${fields.firstname}|${fields.productinfo}|${tamperedAmount}|${txnid}|${key}`;
+    const reverseHash = crypto.createHash('sha512').update(reverseStr).digest('hex');
+
+    (prisma.registrationPayment.findUnique as jest.Mock).mockResolvedValue({
+      txnid,
+      patientId,
+      amount: 10,
+      status: 'INITIATED',
+      payuRequest: fields,
+      patient: { id: patientId, registrationPaymentStatus: 'PENDING' },
+    });
+
+    global.fetch = jest.fn();
+
+    const res = await request(app)
+      .post('/r/s')
+      .type('form')
+      .send({
+        key,
+        txnid,
+        amount: tamperedAmount,
+        productinfo: fields.productinfo,
+        firstname: fields.firstname,
+        email: fields.email,
+        udf1: patientId,
+        status: 'success',
+        hash: reverseHash,
+      });
+
+    expect(res.status).toBe(400);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(prisma.registrationPayment.update).not.toHaveBeenCalled();
+    expect(prisma.patient.update).not.toHaveBeenCalled();
+  });
+
+  it('Marks stale INITIATED txnid as FAILED (preserving history) when PayU explicitly reports Not Found and issues a fresh txnid', async () => {
+    const patientId = 'pat_not_found_1';
+    const staleTxnid = 'r_mx97o7il_48fb7b7680';
+    const regToken = jwt.sign({ id: patientId, role: 'registration' }, process.env.JWT_SECRET!);
+
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValue({
+      id: patientId,
+      name: 'Suresh Verma',
+      email: 'suresh@example.com',
+      phone: '9876500099',
+      registrationPaymentStatus: 'PENDING',
+      registrationPaymentId: staleTxnid,
+    });
+
+    (prisma.registrationPayment.findUnique as jest.Mock).mockResolvedValue({
+      txnid: staleTxnid,
+      patientId,
+      amount: 10,
+      status: 'INITIATED',
+      mihpayid: null,
+    });
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: 0,
+        msg: 'Transaction Not Found',
+        transaction_details: {
+          [staleTxnid]: { status: 'Not Found' },
+        },
+      }),
+    } as any);
+
+    (prisma.registrationPayment.create as jest.Mock).mockResolvedValue({ txnid: 'fresh_1' });
+
+    const res = await request(app)
+      .post('/api/registration-payment/create-registration-payment')
+      .set('Authorization', `Bearer ${regToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.fields.txnid).not.toBe(staleTxnid);
+    expect(prisma.registrationPayment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { txnid: staleTxnid },
+        data: expect.objectContaining({ status: 'FAILED' }),
+      }),
+    );
+  });
+
+  it('Production mode generates https://api.ichmeds.in/r/s and /r/f callbacks and redirects to https://www.ichmeds.in', async () => {
+    const prevEnv = process.env.PAYU_ENV;
+    const prevKey = process.env.PAYU_KEY;
+    const prevSalt = process.env.PAYU_SALT;
+    const prevFrontend = process.env.FRONTEND_URL;
+
+    process.env.PAYU_ENV = 'production';
+    process.env.PAYU_KEY = 'prod_key_abc';
+    process.env.PAYU_SALT = 'prod_salt_xyz';
+    process.env.FRONTEND_URL = 'https://old-preview.vercel.app,https://www.ichmeds.in';
+
+    try {
+      let prodApp: express.Express | null = null;
+      jest.isolateModules(() => {
+        const prodRegRoutes = require('../routes/registrationPayment').default;
+        const instance = express();
+        instance.use(express.json());
+        instance.use(express.urlencoded({ extended: true }));
+        instance.use('/api/registration-payment', prodRegRoutes);
+        instance.use('/r', prodRegRoutes);
+        prodApp = instance;
+      });
+
+      const patientId = 'pat_prod_1';
+      const regToken = jwt.sign({ id: patientId, role: 'registration' }, process.env.JWT_SECRET!);
+
+      (prisma.patient.findUnique as jest.Mock).mockResolvedValue({
+        id: patientId,
+        name: 'Asha Menon',
+        email: 'asha@example.com',
+        phone: '9876540000',
+        registrationPaymentStatus: 'PENDING',
+        registrationPaymentId: null,
+      });
+      (prisma.registrationPayment.create as jest.Mock).mockResolvedValue({ txnid: 'prod_tx' });
+
+      const initRes = await request(prodApp!)
+        .post('/api/registration-payment/create-registration-payment')
+        .set('Authorization', `Bearer ${regToken}`);
+
+      expect(initRes.status).toBe(200);
+      expect(initRes.body.paymentUrl).toBe('https://secure.payu.in/_payment');
+      expect(initRes.body.fields.surl).toBe('https://api.ichmeds.in/r/s');
+      expect(initRes.body.fields.furl).toBe('https://api.ichmeds.in/r/f');
+
+      const fields = initRes.body.fields;
+      const reverseStr = `${process.env.PAYU_SALT}|success||||||||||${patientId}|${fields.email}|${fields.firstname}|${fields.productinfo}|${fields.amount}|${fields.txnid}|${fields.key}`;
+      const reverseHash = crypto.createHash('sha512').update(reverseStr).digest('hex');
+
+      (prisma.registrationPayment.findUnique as jest.Mock).mockResolvedValue({
+        txnid: fields.txnid,
+        patientId,
+        amount: 10,
+        status: 'INITIATED',
+        payuRequest: fields,
+        patient: { id: patientId, registrationPaymentStatus: 'PENDING' },
+      });
+
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          status: 1,
+          transaction_details: {
+            [fields.txnid]: {
+              txnid: fields.txnid,
+              status: 'success',
+              amt: '10.00',
+              udf1: patientId,
+              mihpayid: 'prod_mih_123',
+            },
+          },
+        }),
+      } as any);
+
+      const cbRes = await request(prodApp!)
+        .post('/r/s')
+        .type('form')
+        .send({
+          key: fields.key,
+          txnid: fields.txnid,
+          amount: '10.00',
+          productinfo: fields.productinfo,
+          firstname: fields.firstname,
+          email: fields.email,
+          udf1: patientId,
+          status: 'success',
+          mihpayid: 'prod_mih_123',
+          hash: reverseHash,
+        });
+
+      expect(cbRes.status).toBe(303);
+      expect(cbRes.headers.location).toBe(
+        `https://www.ichmeds.in/payment-success?txnid=${encodeURIComponent(fields.txnid)}`,
+      );
+    } finally {
+      process.env.PAYU_ENV = prevEnv;
+      process.env.PAYU_KEY = prevKey;
+      process.env.PAYU_SALT = prevSalt;
+      process.env.FRONTEND_URL = prevFrontend;
+    }
+  });
 });

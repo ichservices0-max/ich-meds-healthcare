@@ -103,9 +103,14 @@ const frontendUrl = (): string => {
   const configured = (process.env.FRONTEND_URL || '')
     .split(',')
     .map(value => value.trim())
-    .find(value => value.startsWith('https://'));
+    .filter(value => value.startsWith('https://'));
 
-  return configured || 'https://www.ichmeds.in';
+  return (
+    configured.find(value => value === 'https://www.ichmeds.in') ||
+    configured.find(value => value.includes('ichmeds.in')) ||
+    configured[0] ||
+    'https://www.ichmeds.in'
+  );
 };
 
 const verifyResponseHash = (
@@ -161,7 +166,24 @@ const verifyWithPayU = async (txnid: string, key: string, salt: string) => {
   const result = await response.json() as Record<string, any>;
   const details = result.transaction_details?.[txnid];
 
-  if (result.status !== 1 || !details) {
+  const detailStatus =
+    details && typeof details === 'object'
+      ? String(details.status || '').trim().toLowerCase()
+      : '';
+  const notFoundMsg = /not found|no transaction/i.test(
+    String(result.msg || (typeof details === 'string' ? details : '')),
+  );
+
+  if (detailStatus === 'not found' || (result.status === 0 && notFoundMsg)) {
+    return {
+      payuNotFound: true,
+      txnid,
+      status: 'not_found',
+      msg: String(result.msg || 'Transaction not found at PayU'),
+    } as Record<string, any>;
+  }
+
+  if (result.status !== 1 || !details || typeof details !== 'object') {
     throw new Error('PayU did not return verified transaction details.');
   }
 
@@ -307,6 +329,30 @@ const reconcilePatientRegistrationPayments = async (
 
     try {
       const verified = await verifyWithPayU(candidateTxnid, key, salt);
+
+      // PayU explicitly confirmed this txnid has no record at PayU (e.g. abandoned before submission).
+      // Mark it FAILED (never deleting history) so a brand-new txnid can be generated.
+      if (verified.payuNotFound === true) {
+        await prisma.$transaction([
+          prisma.registrationPayment.update({
+            where: { txnid: candidateTxnid },
+            data: {
+              status: 'FAILED',
+              payuResponse: verified,
+            },
+          }),
+          prisma.patient.updateMany({
+            where: {
+              id: patientId,
+              registrationPaymentId: candidateTxnid,
+              registrationPaymentStatus: 'PENDING',
+            },
+            data: { registrationPaymentId: null },
+          }),
+        ]);
+        continue;
+      }
+
       const verifiedStatus = String(verified.status || '').toLowerCase();
       const rawAmount =
         verified.amt ?? verified.amount ?? verified.transaction_amount;
