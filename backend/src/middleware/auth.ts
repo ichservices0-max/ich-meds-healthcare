@@ -134,11 +134,17 @@ export const protectPendingPatient = async (
     next();
   } catch (error) {
     if (error instanceof jwt.TokenExpiredError) {
-      res.status(401).json({ error: 'Session expired. Please try again.' });
+      res.status(401).json({
+        error: 'Session expired. Please try again.',
+        code: 'SESSION_EXPIRED',
+      });
       return;
     }
     if (error instanceof jwt.JsonWebTokenError) {
-      res.status(401).json({ error: 'Invalid token. Authorization denied.' });
+      res.status(401).json({
+        error: 'Invalid token. Authorization denied.',
+        code: 'INVALID_TOKEN',
+      });
       return;
     }
     console.error('Pending patient auth error:', error);

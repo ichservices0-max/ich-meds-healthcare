@@ -798,6 +798,25 @@ router.post(
         return;
       }
 
+      const rawTxnid = req.body?.txnid;
+      let requestedTxnid: string | null = null;
+      if (
+        rawTxnid !== undefined &&
+        rawTxnid !== null &&
+        String(rawTxnid).trim() !== ''
+      ) {
+        const trimmedTxnid = String(rawTxnid).trim();
+        if (!/^[a-zA-Z0-9_-]{4,100}$/.test(trimmedTxnid)) {
+          res.status(400).json({
+            success: false,
+            code: 'INVALID_TXNID',
+            error: 'Invalid transaction ID.',
+          });
+          return;
+        }
+        requestedTxnid = trimmedTxnid;
+      }
+
       const patient = await prisma.patient.findUnique({
         where: { id: patientId },
         select: {
@@ -812,6 +831,39 @@ router.post(
         return;
       }
 
+      if (requestedTxnid) {
+        const requestedPayment = await prisma.registrationPayment.findUnique({
+          where: { txnid: requestedTxnid },
+        });
+
+        if (!requestedPayment) {
+          res.status(404).json({
+            success: false,
+            code: 'TXNID_NOT_FOUND',
+            error: 'Registration transaction not found.',
+          });
+          return;
+        }
+
+        if (requestedPayment.patientId !== patientId) {
+          res.status(403).json({
+            success: false,
+            code: 'OWNERSHIP_MISMATCH',
+            error: 'Registration transaction could not be matched to this patient.',
+          });
+          return;
+        }
+
+        if (Number(requestedPayment.amount).toFixed(2) !== AMOUNT) {
+          res.status(409).json({
+            success: false,
+            code: 'AMOUNT_MISMATCH',
+            error: 'Registration transaction amount is invalid.',
+          });
+          return;
+        }
+      }
+
       if (patient.registrationPaymentStatus === 'PAID') {
         const token = signPatientJwt(patientId);
         if (!token) {
@@ -821,6 +873,8 @@ router.post(
         res.status(200).json({
           success: true,
           status: 'PAID',
+          txnid: requestedTxnid || patient.registrationPaymentId || undefined,
+          amount: AMOUNT,
           token,
           message: 'Registration payment is already complete.',
         });
@@ -829,7 +883,7 @@ router.post(
 
       const reconciliation = await reconcilePatientRegistrationPayments(
         patientId,
-        patient.registrationPaymentId,
+        requestedTxnid || patient.registrationPaymentId,
         key,
         salt,
       );
@@ -869,6 +923,8 @@ router.post(
         res.status(200).json({
           success: true,
           status: 'PAID',
+          txnid: reconciliation.txnid,
+          amount: AMOUNT,
           token: reconciliation.token,
           message:
             reconciliation.source === 'db'
