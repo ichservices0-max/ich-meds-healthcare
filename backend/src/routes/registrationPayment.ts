@@ -429,6 +429,7 @@ const reconcilePatientRegistrationPayments = async (
             where: { txnid: candidateTxnid },
             data: {
               status: 'FAILED',
+              ...(verified.mihpayid ? { mihpayid: String(verified.mihpayid) } : {}),
               payuResponse: verified,
             },
           }),
@@ -1052,6 +1053,20 @@ const handlePayUCallback = async (
           response.additional_charges || response.additionalCharges,
         ),
       });
+
+      // When PayU sends an unsigned gateway error-only callback (no txnid and no hash),
+      // redirect safely to /payment-failure?status=verification_pending so the user can
+      // reconcile via /check-status without ever altering DB state or granting PAID access.
+      if (
+        !txnid &&
+        !callbackHashPresent &&
+        typeof response.error === 'string' &&
+        response.error.trim().length > 0
+      ) {
+        res.redirect(303, `${frontend}/payment-failure?status=verification_pending`);
+        return;
+      }
+
       res.status(400).send('Invalid payment response.');
       return;
     }

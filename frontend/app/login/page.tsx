@@ -321,14 +321,24 @@ export default function LoginPage() {
                 </button>
               )}
               {pendingRegToken && !verificationPending && (
-                <button
-                  type="button"
-                  onClick={handlePayPendingRegistration}
-                  disabled={isLoading}
-                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-                >
-                  <ShieldCheck className="w-4 h-4" /> Complete ₹10 Registration Payment
-                </button>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={handlePayPendingRegistration}
+                    disabled={isLoading}
+                    className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                  >
+                    <ShieldCheck className="w-4 h-4" /> Complete ₹10 Registration Payment
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCheckPendingStatus}
+                    disabled={isLoading}
+                    className="w-full py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                  >
+                    Check Previous Payment Status
+                  </button>
+                </div>
               )}
             </motion.div>
           )}

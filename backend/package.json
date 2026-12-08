@@ -8,11 +8,13 @@
   "main": "dist/server.js",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
+    "dev:sandbox": "node -e \"const{spawnSync}=require('child_process');require('dotenv').config({path:'.env.sandbox',override:true});const r=spawnSync(process.platform==='win32'?'npx.cmd':'npx',['ts-node-dev','--respawn','--transpile-only','src/server.ts'],{stdio:'inherit',shell:process.platform==='win32',env:{...process.env,DOTENV_CONFIG_PATH:'.env.sandbox'}});process.exit(r.status||0);\"",
     "build": "prisma generate && tsc",
     "postinstall": "prisma generate",
     "start": "node dist/server.js",
     "seed": "ts-node prisma/seed.ts",
     "db:migrate": "prisma migrate dev",
+    "db:migrate:sandbox": "node -e \"const{spawnSync}=require('child_process');require('dotenv').config({path:'.env.sandbox',override:true});const r=spawnSync(process.platform==='win32'?'npx.cmd':'npx',['prisma','migrate','deploy'],{stdio:'inherit',shell:process.platform==='win32',env:process.env});process.exit(r.status||0);\"",
     "db:generate": "prisma generate",
     "db:push": "prisma db push"
   },

@@ -975,6 +975,23 @@ describe('Auth, Security & PayU Sandbox Registration Tests', () => {
     }
   });
 
+  it('Redirects unsigned error-only PayU callback to /payment-failure?status=verification_pending without marking PAID', async () => {
+    global.fetch = jest.fn();
+
+    const res = await request(app)
+      .post('/r/f')
+      .type('form')
+      .send({
+        error: 'Salt could not be fetched from CO. statusCode: 404',
+      });
+
+    expect(res.status).toBe(303);
+    expect(res.headers.location).toBe('http://localhost:3000/payment-failure?status=verification_pending');
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(prisma.registrationPayment.update).not.toHaveBeenCalled();
+    expect(prisma.patient.update).not.toHaveBeenCalled();
+  });
+
   it('POST /api/registration-payment/check-status handles already-paid patient and browser refresh with patient JWT', async () => {
     const patientId = 'pat_already_paid_1';
     const txnid = 'r_paid_txn_001';

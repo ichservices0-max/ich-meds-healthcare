@@ -28,3 +28,4 @@ backend/prisma/migrations/
 .vscode/
 .idea/
 backend/serviceAccountKey.json  
+backend/.env.sandbox
