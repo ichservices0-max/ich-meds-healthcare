@@ -30,19 +30,43 @@ export function isJwtExpired(token: string): boolean {
   }
 }
 
+function isAllowedPatientOrRegToken(token: string): boolean {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const json = decodeURIComponent(
+      atob(base64)
+        .split("")
+        .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+        .join("")
+    );
+    const payload = JSON.parse(json) as { role?: string };
+    return !payload.role || payload.role === "registration" || payload.role === "patient";
+  } catch {
+    return false;
+  }
+}
+
 export function getActiveVerificationTokens(): string[] {
   if (typeof window === "undefined") return [];
   const candidates: string[] = [];
   const regToken = localStorage.getItem(REG_TOKEN_KEY);
   const authToken = getToken();
 
-  if (regToken && isValidJwtToken(regToken) && !isJwtExpired(regToken)) {
+  if (
+    regToken &&
+    isValidJwtToken(regToken) &&
+    !isJwtExpired(regToken) &&
+    isAllowedPatientOrRegToken(regToken)
+  ) {
     candidates.push(regToken);
   }
   if (
     authToken &&
     isValidJwtToken(authToken) &&
     !isJwtExpired(authToken) &&
+    isAllowedPatientOrRegToken(authToken) &&
     !candidates.includes(authToken)
   ) {
     candidates.push(authToken);
@@ -85,6 +109,7 @@ export function submitFreshPayUForm(
 
 export interface CheckStatusResult {
   status?: string;
+  alreadyPaid?: boolean;
   token?: string;
   txnid?: string;
   amount?: string;

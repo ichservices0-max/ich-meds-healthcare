@@ -34,6 +34,7 @@ import {
 type FailurePageState =
   | "verifying"
   | "verified"
+  | "already_active"
   | "pending"
   | "failed"
   | "invalid_txnid"
@@ -52,6 +53,7 @@ function PaymentFailureContent() {
     paymentType === "appointment" ? "failed" : "verifying"
   );
   const [verifiedTxnid, setVerifiedTxnid] = useState<string | null>(txnid);
+  const [alreadyPaid, setAlreadyPaid] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [retryError, setRetryError] = useState("");
@@ -83,10 +85,20 @@ function PaymentFailureContent() {
         setVerifiedTxnid(data.txnid);
       }
 
+      const isAlreadyPaid = Boolean(data?.alreadyPaid || data?.status === "PAID");
+      setAlreadyPaid(isAlreadyPaid);
+
       if (data?.status === "PAID" && isValidJwtToken(data?.token)) {
         completeLoginWithToken(data.token);
         if (typeof window !== "undefined") {
           localStorage.removeItem(REG_TOKEN_KEY);
+        }
+        if (!txnid || !txnid.trim()) {
+          setPageState("already_active");
+          setStatusNotice(
+            "No failed transaction was found for this link. Your ICH Meds patient account is already active."
+          );
+          return;
         }
         setPageState("verified");
         setStatusNotice(
@@ -97,6 +109,13 @@ function PaymentFailureContent() {
 
       if (data?.status === "FAILED" || data?.status === "NOT_STARTED") {
         setPageState("failed");
+        if (isAlreadyPaid) {
+          setStatusNotice(
+            data?.message ||
+              "PayU confirmed this transaction failed, but your ICH Meds registration is already active from another verified ₹10 payment."
+          );
+          return;
+        }
         setStatusNotice(
           data?.status === "FAILED"
             ? "PayU confirmed the earlier attempt was not completed. You can safely retry your ₹10 registration payment."
@@ -111,7 +130,7 @@ function PaymentFailureContent() {
           "Payment verification is still in progress with PayU. Please do not make another payment yet."
       );
     },
-    [completeLoginWithToken]
+    [completeLoginWithToken, txnid]
   );
 
   const verifyCurrentStatus = useCallback(async () => {
@@ -240,7 +259,8 @@ function PaymentFailureContent() {
       actionInFlightRef.current ||
       retrying ||
       checkingStatus ||
-      pageState !== "failed"
+      pageState !== "failed" ||
+      alreadyPaid
     ) {
       return;
     }
@@ -357,7 +377,7 @@ function PaymentFailureContent() {
   }
 
   const bgClass =
-    pageState === "verified"
+    pageState === "verified" || pageState === "already_active"
       ? "bg-emerald-50"
       : pageState === "failed" || pageState === "invalid_txnid"
         ? "bg-red-50"
@@ -406,6 +426,27 @@ function PaymentFailureContent() {
                   <span className="font-mono font-medium">{verifiedTxnid}</span>
                 </p>
               )}
+              <p className="mb-6 text-sm text-slate-600">{statusNotice}</p>
+              <Link
+                href="/dashboard"
+                className="inline-flex w-full items-center justify-center rounded-xl bg-emerald-700 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-800"
+              >
+                Continue to Patient Dashboard
+              </Link>
+            </>
+          )}
+
+          {pageState === "already_active" && (
+            <>
+              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <ShieldCheck className="h-7 w-7" />
+              </div>
+              <h1 className="mb-2 text-2xl font-bold text-slate-900">
+                Account Already Active
+              </h1>
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                No Failed Transaction Found
+              </p>
               <p className="mb-6 text-sm text-slate-600">{statusNotice}</p>
               <Link
                 href="/dashboard"
@@ -479,22 +520,31 @@ function PaymentFailureContent() {
               )}
 
               <div className="flex flex-col gap-3">
-                {hasActiveToken && (
-                  <button
-                    type="button"
-                    onClick={handleRetryRegistrationPayment}
-                    disabled={retrying}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                {alreadyPaid ? (
+                  <Link
+                    href="/dashboard"
+                    className="inline-flex w-full items-center justify-center rounded-xl bg-emerald-700 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-800"
                   >
-                    {retrying ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Redirecting to PayU...
-                      </>
-                    ) : (
-                      "Retry ₹10 Payment"
-                    )}
-                  </button>
+                    Continue to Patient Dashboard
+                  </Link>
+                ) : (
+                  hasActiveToken && (
+                    <button
+                      type="button"
+                      onClick={handleRetryRegistrationPayment}
+                      disabled={retrying}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {retrying ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Redirecting to PayU...
+                        </>
+                      ) : (
+                        "Retry ₹10 Payment"
+                      )}
+                    </button>
+                  )
                 )}
                 <button
                   type="button"

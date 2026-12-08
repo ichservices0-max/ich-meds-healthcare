@@ -206,6 +206,7 @@ const reconcilePatientRegistrationPayments = async (
   linkedTxnid: string | null,
   key: string,
   salt: string,
+  strictLinkedTxnid = false,
 ): Promise<ReconciliationResult> => {
   let linkedPayment: Record<string, any> | null = null;
 
@@ -226,7 +227,7 @@ const reconcilePatientRegistrationPayments = async (
   ).findMany;
 
   const otherActivePayments =
-    typeof findManyFn === 'function'
+    !strictLinkedTxnid && typeof findManyFn === 'function'
       ? ((await findManyFn({
           where: {
             patientId,
@@ -331,8 +332,20 @@ const reconcilePatientRegistrationPayments = async (
       const verified = await verifyWithPayU(candidateTxnid, key, salt);
 
       // PayU explicitly confirmed this txnid has no record at PayU (e.g. abandoned before submission).
-      // Mark it FAILED (never deleting history) so a brand-new txnid can be generated.
+      // When verifying an explicit txnid (strictLinkedTxnid), never assume Not Found means failure—keep VERIFY_PENDING.
+      // When reconciling for a new payment attempt, mark stale INITIATED as FAILED (preserving history) so a fresh txnid can be issued.
       if (verified.payuNotFound === true) {
+        if (strictLinkedTxnid) {
+          await prisma.registrationPayment.update({
+            where: { txnid: candidateTxnid },
+            data: {
+              status: 'VERIFY_PENDING',
+              payuResponse: verified,
+            },
+          });
+          pendingTxnid = pendingTxnid || candidateTxnid;
+          continue;
+        }
         await prisma.$transaction([
           prisma.registrationPayment.update({
             where: { txnid: candidateTxnid },
@@ -864,7 +877,9 @@ router.post(
         }
       }
 
-      if (patient.registrationPaymentStatus === 'PAID') {
+      const isPatientAlreadyPaid = patient.registrationPaymentStatus === 'PAID';
+
+      if (!requestedTxnid && isPatientAlreadyPaid) {
         const token = signPatientJwt(patientId);
         if (!token) {
           res.status(500).json({ error: 'Server configuration error.' });
@@ -873,7 +888,8 @@ router.post(
         res.status(200).json({
           success: true,
           status: 'PAID',
-          txnid: requestedTxnid || patient.registrationPaymentId || undefined,
+          alreadyPaid: true,
+          txnid: patient.registrationPaymentId || undefined,
           amount: AMOUNT,
           token,
           message: 'Registration payment is already complete.',
@@ -886,6 +902,7 @@ router.post(
         requestedTxnid || patient.registrationPaymentId,
         key,
         salt,
+        Boolean(requestedTxnid),
       );
 
       if (reconciliation.kind === 'CONFIG_ERROR') {
@@ -913,7 +930,8 @@ router.post(
         res.status(200).json({
           success: true,
           status: 'NOT_STARTED',
-          canRetry: true,
+          alreadyPaid: isPatientAlreadyPaid,
+          canRetry: !isPatientAlreadyPaid,
           message: 'No registration payment is currently pending.',
         });
         return;
@@ -923,6 +941,7 @@ router.post(
         res.status(200).json({
           success: true,
           status: 'PAID',
+          alreadyPaid: true,
           txnid: reconciliation.txnid,
           amount: AMOUNT,
           token: reconciliation.token,
@@ -938,8 +957,12 @@ router.post(
         res.status(200).json({
           success: true,
           status: 'FAILED',
-          canRetry: true,
-          message: 'PayU confirmed that the previous payment failed.',
+          txnid: reconciliation.txnid,
+          alreadyPaid: isPatientAlreadyPaid,
+          canRetry: !isPatientAlreadyPaid,
+          message: isPatientAlreadyPaid
+            ? 'PayU confirmed that this transaction failed. Your registration is already active from another verified payment.'
+            : 'PayU confirmed that the previous payment failed.',
         });
         return;
       }
@@ -947,6 +970,8 @@ router.post(
       if (reconciliation.kind === 'MISMATCH_BLOCK') {
         res.status(502).json({
           success: false,
+          txnid: requestedTxnid || reconciliation.txnid,
+          alreadyPaid: isPatientAlreadyPaid,
           verificationPending: true,
           canRetry: false,
           error: 'PayU returned transaction details that could not be matched safely.',
@@ -958,6 +983,8 @@ router.post(
         res.status(202).json({
           success: false,
           status: 'VERIFY_PENDING',
+          txnid: requestedTxnid || reconciliation.txnid,
+          alreadyPaid: isPatientAlreadyPaid,
           verificationPending: true,
           canRetry: false,
           message: 'Payment is not yet confirmed. Please check again later.',
@@ -967,6 +994,8 @@ router.post(
 
       res.status(503).json({
         success: false,
+        txnid: requestedTxnid || undefined,
+        alreadyPaid: isPatientAlreadyPaid,
         verificationPending: true,
         canRetry: false,
         error:
