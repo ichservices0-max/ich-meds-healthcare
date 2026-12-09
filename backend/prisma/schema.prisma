@@ -26,6 +26,8 @@ model Patient {
   updatedAt      DateTime        @updatedAt
   registrationPaymentStatus RegistrationPaymentStatus @default(PENDING)
   registrationPaymentId     String?
+  isBlocked                 Boolean                   @default(false)
+  deletedAt                 DateTime?
   registrationPayments      RegistrationPayment[]
   appointments   Appointment[]
   records        MedicalRecord[]
@@ -81,6 +83,8 @@ model Doctor {
   languagesSpoken    String[]              @default([])
   verificationStatus String                @default("PENDING")
   isOnline           Boolean               @default(false)
+  isBlocked          Boolean               @default(false)
+  deletedAt          DateTime?
   membershipStatus   String                @default("INACTIVE")
   membershipPaidAt   DateTime?
   createdAt          DateTime              @default(now())

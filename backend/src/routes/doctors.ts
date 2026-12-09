@@ -8,6 +8,11 @@ const router = Router();
 router.get('/specialties', async (_req: Request, res: Response): Promise<void> => {
   try {
     const specialties = await prisma.doctor.findMany({
+      where: {
+        verificationStatus: { in: ['APPROVED', 'VERIFIED'] },
+        isBlocked: false,
+        deletedAt: null,
+      },
       select: { specialty: true },
       distinct: ['specialty'],
       orderBy: { specialty: 'asc' },
@@ -76,6 +81,8 @@ router.get('/search', async (req: Request, res: Response): Promise<void> => {
           )) AS distance
         FROM "doctors" d
         WHERE d."verificationStatus" IN ('APPROVED', 'VERIFIED')
+          AND d."isBlocked" = false
+          AND d."deletedAt" IS NULL
           AND (${specialtyFilter}::text IS NULL OR d.specialty = ${specialtyFilter})
           AND (${cityFilter}::text IS NULL OR LOWER(d.city) LIKE LOWER(${cityFilter}))
           AND (6371 * acos(
@@ -93,6 +100,8 @@ router.get('/search', async (req: Request, res: Response): Promise<void> => {
         SELECT COUNT(*) AS total
         FROM "doctors" d
         WHERE d."verificationStatus" IN ('APPROVED', 'VERIFIED')
+          AND d."isBlocked" = false
+          AND d."deletedAt" IS NULL
           AND (${specialtyFilter}::text IS NULL OR d.specialty = ${specialtyFilter})
           AND (${cityFilter}::text IS NULL OR LOWER(d.city) LIKE LOWER(${cityFilter}))
           AND (6371 * acos(
@@ -121,6 +130,8 @@ router.get('/search', async (req: Request, res: Response): Promise<void> => {
     // Non-geo search (Prisma ORM)
     const where: Record<string, unknown> = {
       verificationStatus: { in: ['APPROVED', 'VERIFIED'] },
+      isBlocked: false,
+      deletedAt: null,
     };
     if (specialty) where.specialty = specialty;
     if (city) where.city = { contains: city, mode: 'insensitive' };
@@ -173,6 +184,8 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
       where: {
         id,
         verificationStatus: { in: ['APPROVED', 'VERIFIED'] },
+        isBlocked: false,
+        deletedAt: null,
       },
       select: {
         id: true,

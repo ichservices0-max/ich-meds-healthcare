@@ -58,11 +58,27 @@ export const protectPatient = async (
 
     const patient = await prisma.patient.findUnique({
       where: { id: decoded.id },
-      select: { id: true, registrationPaymentStatus: true },
+      select: {
+        id: true,
+        registrationPaymentStatus: true,
+        isBlocked: true,
+        deletedAt: true,
+      },
     });
 
-    if (!patient) {
-      res.status(401).json({ error: 'Patient account not found.' });
+    if (!patient || patient.deletedAt) {
+      res.status(401).json({
+        error: 'Patient account not found.',
+        ...(patient?.deletedAt ? { code: 'ACCOUNT_DELETED' } : {}),
+      });
+      return;
+    }
+
+    if (patient.isBlocked) {
+      res.status(403).json({
+        error: 'Your account has been blocked by an administrator.',
+        code: 'ACCOUNT_BLOCKED',
+      });
       return;
     }
 
@@ -122,11 +138,22 @@ export const protectPendingPatient = async (
 
     const patient = await prisma.patient.findUnique({
       where: { id: decoded.id },
-      select: { id: true },
+      select: { id: true, isBlocked: true, deletedAt: true },
     });
 
-    if (!patient) {
-      res.status(401).json({ error: 'Patient account not found.' });
+    if (!patient || patient.deletedAt) {
+      res.status(401).json({
+        error: 'Patient account not found.',
+        ...(patient?.deletedAt ? { code: 'ACCOUNT_DELETED' } : {}),
+      });
+      return;
+    }
+
+    if (patient.isBlocked) {
+      res.status(403).json({
+        error: 'Your account has been blocked by an administrator.',
+        code: 'ACCOUNT_BLOCKED',
+      });
       return;
     }
 
@@ -198,11 +225,11 @@ export const authenticateUser = (
   }
 };
 
-export const authenticateDoctor = (
+export const authenticateDoctor = async (
   req: Request,
   res: Response,
   next: NextFunction,
-): void => {
+): Promise<void> => {
   try {
     const authHeader = req.headers.authorization;
 
@@ -229,6 +256,21 @@ export const authenticateDoctor = (
 
     if (decoded.role !== 'doctor') {
       res.status(403).json({ error: 'Forbidden: Doctor access required' });
+      return;
+    }
+
+    const doctor = await prisma.doctor.findUnique({
+      where: { id: decoded.id },
+      select: { id: true, isBlocked: true, deletedAt: true },
+    });
+
+    if (!doctor || doctor.deletedAt) {
+      res.status(401).json({ error: 'Account no longer exists.' });
+      return;
+    }
+
+    if (doctor.isBlocked) {
+      res.status(403).json({ error: 'Your doctor account has been blocked by an administrator. Please contact support.' });
       return;
     }
 

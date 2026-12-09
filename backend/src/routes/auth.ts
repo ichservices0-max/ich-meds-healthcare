@@ -106,7 +106,7 @@ const password = req.body.password;
     }
 
     const patient = await prisma.patient.findUnique({ where: { email } });
-    if (!patient) {
+    if (!patient || patient.deletedAt) {
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
     }
@@ -114,6 +114,14 @@ const password = req.body.password;
     const isMatch = await bcrypt.compare(password, patient.passwordHash);
     if (!isMatch) {
       res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+
+    if (patient.isBlocked) {
+      res.status(403).json({
+        error: 'Your account has been blocked by an administrator. Please contact support.',
+        code: 'ACCOUNT_BLOCKED',
+      });
       return;
     }
 

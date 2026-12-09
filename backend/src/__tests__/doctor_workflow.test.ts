@@ -73,6 +73,10 @@ describe('Free Doctor Application, Admin Approval & Search Workflow', () => {
 
   it('PATCH /api/admin/doctors/:id/verify approves doctor with no payment required', async () => {
     const adminToken = jwt.sign({ id: 'adm_1', role: 'admin' }, process.env.JWT_SECRET!);
+    (prisma.doctor.findUnique as jest.Mock).mockResolvedValueOnce({
+      id: 'doc_1',
+      deletedAt: null,
+    });
     (prisma.doctor.update as jest.Mock).mockResolvedValueOnce({
       id: 'doc_1',
       verificationStatus: 'APPROVED',
@@ -85,13 +89,15 @@ describe('Free Doctor Application, Admin Approval & Search Workflow', () => {
       .send({ status: 'APPROVED' });
 
     expect(res.status).toBe(200);
-    expect(prisma.doctor.update).toHaveBeenCalledWith({
-      where: { id: 'doc_1' },
-      data: {
-        verificationStatus: 'APPROVED',
-        membershipStatus: 'ACTIVE',
-      },
-    });
+    expect(prisma.doctor.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'doc_1' },
+        data: {
+          verificationStatus: 'APPROVED',
+          membershipStatus: 'ACTIVE',
+        },
+      })
+    );
   });
 
   it('GET /api/doctors/search queries approved doctors without requiring membership payment', async () => {
@@ -106,7 +112,11 @@ describe('Free Doctor Application, Admin Approval & Search Workflow', () => {
     expect(res.body.doctors).toHaveLength(1);
     expect(prisma.doctor.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { verificationStatus: { in: ['APPROVED', 'VERIFIED'] } },
+        where: {
+          verificationStatus: { in: ['APPROVED', 'VERIFIED'] },
+          isBlocked: false,
+          deletedAt: null,
+        },
       })
     );
   });

@@ -41,10 +41,14 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Validate doctor exists
+    // Validate doctor exists and is active
     const doctor = await prisma.doctor.findUnique({ where: { id: doctorId } });
-    if (!doctor) {
+    if (!doctor || doctor.deletedAt) {
       res.status(404).json({ error: 'Doctor not found.' });
+      return;
+    }
+    if (doctor.isBlocked) {
+      res.status(403).json({ error: 'This doctor is currently unavailable for new appointments.' });
       return;
     }
 

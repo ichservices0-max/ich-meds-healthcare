@@ -149,8 +149,12 @@ router.post('/login', authIpLimiter, authAccountLimiter, async (req, res) => {
 
     const doctor = await prisma.doctor.findUnique({ where: { email } });
 
-    if (!doctor) {
+    if (!doctor || doctor.deletedAt) {
       return res.status(401).json({ error: 'Invalid credentials' });
+    }
+
+    if (doctor.isBlocked) {
+      return res.status(403).json({ error: 'Your doctor account has been blocked by an administrator. Please contact support.' });
     }
 
     const isMatch = await bcrypt.compare(password, doctor.passwordHash);
@@ -213,8 +217,12 @@ router.post('/verify-firebase', authIpLimiter, authAccountLimiter, async (req, r
       where: { phone: phoneNumber }
     });
 
-    if (!doctor) {
+    if (!doctor || doctor.deletedAt) {
       return res.status(404).json({ error: 'No doctor account found with this phone number.' });
+    }
+
+    if (doctor.isBlocked) {
+      return res.status(403).json({ error: 'Your doctor account has been blocked by an administrator. Please contact support.' });
     }
 
     // Issue our own JWT
