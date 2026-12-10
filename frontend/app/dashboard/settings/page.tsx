@@ -3,18 +3,17 @@
 import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import {
-  User, Lock, Bell, Palette, Save, Eye, EyeOff, Camera, Loader2, CheckCircle,
+  User, Lock, Bell, Save, Eye, EyeOff, Camera, Loader2, CheckCircle,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { authApi } from '@/lib/api'
 
-type Tab = 'profile' | 'security' | 'notifications' | 'appearance'
+type Tab = 'profile' | 'security' | 'notifications'
 
 const TABS: { key: Tab; label: string; icon: React.ElementType }[] = [
   { key: 'profile', label: 'Profile', icon: User },
   { key: 'security', label: 'Security', icon: Lock },
   { key: 'notifications', label: 'Notifications', icon: Bell },
-  { key: 'appearance', label: 'Appearance', icon: Palette },
 ]
 
 export default function SettingsPage() {
@@ -60,14 +59,7 @@ export default function SettingsPage() {
   const [notifPrefs, setNotifPrefs] = useState({
     appointmentReminders: true,
     newMessages: true,
-    labResults: true,
-    systemUpdates: false,
-    marketingEmails: false,
-    smsAlerts: true,
   })
-
-  // Theme preferences (light theme only for premium redesign)
-  const [accentColor, setAccentColor] = useState('blue')
 
   async function handleProfileSave(e: React.FormEvent) {
     e.preventDefault()
@@ -265,7 +257,6 @@ export default function SettingsPage() {
                 <h3 className="text-lg font-bold text-ink-800 mb-5">Security Overview</h3>
                 <div className="space-y-2">
                   {[
-                    { label: 'Two-Factor Authentication', status: 'Not enabled', action: 'Enable', positive: false },
                     { label: 'Login Notifications', status: 'Enabled', action: 'Disable', positive: true },
                     { label: 'Active Sessions', status: '1 device', action: 'View All', positive: true },
                   ].map(({ label, status, action, positive }) => (
@@ -291,10 +282,6 @@ export default function SettingsPage() {
                   const labels: Record<keyof typeof notifPrefs, { title: string; desc: string }> = {
                     appointmentReminders: { title: 'Appointment Reminders', desc: 'Get notified 24 hours and 1 hour before appointments' },
                     newMessages: { title: 'New Messages', desc: 'Notifications when doctors send you messages' },
-                    labResults: { title: 'Lab Results', desc: 'Alert when new test results are available' },
-                    systemUpdates: { title: 'System Updates', desc: 'Updates about new features and improvements' },
-                    marketingEmails: { title: 'Marketing Emails', desc: 'Health tips, promotions, and newsletters' },
-                    smsAlerts: { title: 'SMS Alerts', desc: 'Critical notifications via text message' },
                   }
                   const { title, desc } = labels[key]
                   return (
@@ -317,48 +304,6 @@ export default function SettingsPage() {
                 <button className="btn-primary flex items-center justify-center gap-2 w-full sm:w-auto px-8">
                   <Save className="w-4 h-4" /> Save Preferences
                 </button>
-              </div>
-            </div>
-          )}
-
-          {/* ===== APPEARANCE TAB ===== */}
-          {activeTab === 'appearance' && (
-            <div className="premium-card p-6 sm:p-8">
-              <h2 className="text-xl font-extrabold text-ink-800 mb-6">Appearance</h2>
-              <p className="text-sm text-ink-500 mb-8">Personalize your ICH Meds portal experience.</p>
-
-              <div className="space-y-8">
-                <div>
-                  <p className="text-sm font-bold text-ink-700 uppercase tracking-wider mb-4">Color Theme</p>
-                  <div className="flex gap-4">
-                    {[
-                      { color: 'blue', hex: 'bg-blue-600', label: 'Classic Blue' },
-                      { color: 'indigo', hex: 'bg-indigo-600', label: 'Indigo' },
-                      { color: 'emerald', hex: 'bg-emerald-600', label: 'Emerald' },
-                      { color: 'rose', hex: 'bg-rose-600', label: 'Rose' },
-                    ].map(({ color, hex, label }) => (
-                      <div key={color} className="flex flex-col items-center gap-2">
-                        <button 
-                          onClick={() => setAccentColor(color)}
-                          title={label} 
-                          className={`w-12 h-12 ${hex} rounded-full border-4 transition-all shadow-sm ${accentColor === color ? 'border-white ring-2 ring-ink-300 scale-110' : 'border-white hover:scale-105'}`} 
-                        />
-                        <span className="text-[11px] font-bold text-ink-500">{label}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="pt-8 border-t border-ink-100">
-                  <p className="text-sm font-bold text-ink-700 uppercase tracking-wider mb-4">Interface Density</p>
-                  <div className="flex flex-wrap gap-3">
-                    {['Compact', 'Comfortable (Default)', 'Spacious'].map((size) => (
-                      <button key={size} className={`px-5 py-2.5 rounded-xl text-sm font-bold border transition-all ${size.includes('Default') ? 'bg-ink-700 border-ink-700 text-white shadow-sm' : 'bg-white border-ink-200 text-ink-600 hover:bg-ink-50'}`}>
-                        {size}
-                      </button>
-                    ))}
-                  </div>
-                </div>
               </div>
             </div>
           )}
