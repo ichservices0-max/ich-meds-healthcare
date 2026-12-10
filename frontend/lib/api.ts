@@ -185,8 +185,12 @@ export interface Doctor {
   verificationStatus?: string
   isVerified?: boolean
   availableSlots?: number
+  todayAvailableSlots?: number
+  tomorrowAvailableSlots?: number
+  hasPublishedSessions?: boolean
+  availabilityLabel?: string
   membershipStatus?: string
-  isOnline?: boolean
+  isOnline?: boolean | null
 }
 
 export interface DoctorSession {

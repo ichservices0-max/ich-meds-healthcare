@@ -1,7 +1,81 @@
 import { Router, Request, Response } from 'express';
 import prisma from '../lib/prisma';
+import { doctorPresence } from '../services/doctorPresence';
 
 const router = Router();
+
+async function attachPresenceAndAvailability<T extends { id: string }>(doctors: T[]) {
+  if (doctors.length === 0) return [];
+
+  const now = new Date();
+  const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
+  const todayEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
+  const tomorrowStart = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000);
+  const tomorrowEnd = new Date(todayEnd.getTime() + 24 * 60 * 60 * 1000);
+
+  const sessions = prisma.doctorSession?.findMany
+    ? await prisma.doctorSession.findMany({
+        where: {
+          doctorId: { in: doctors.map((d) => d.id) },
+          date: { gte: todayStart },
+        },
+        include: {
+          _count: {
+            select: { appointments: true },
+          },
+        },
+        orderBy: { date: 'asc' },
+      })
+    : [];
+
+  const sessionsByDoctor = new Map<string, typeof sessions>();
+  for (const s of sessions) {
+    const list = sessionsByDoctor.get(s.doctorId) || [];
+    list.push(s);
+    sessionsByDoctor.set(s.doctorId, list);
+  }
+
+  return doctors.map((doc) => {
+    const docSessions = sessionsByDoctor.get(doc.id) || [];
+    let todayAvailableSlots = 0;
+    let tomorrowAvailableSlots = 0;
+    let futureAvailableSlots = 0;
+
+    for (const s of docSessions) {
+      const remaining = Math.max(0, s.maxTokens - (s._count?.appointments ?? 0));
+      const ts = s.date.getTime();
+      futureAvailableSlots += remaining;
+      if (ts >= todayStart.getTime() && ts <= todayEnd.getTime()) {
+        todayAvailableSlots += remaining;
+      } else if (ts >= tomorrowStart.getTime() && ts <= tomorrowEnd.getTime()) {
+        tomorrowAvailableSlots += remaining;
+      }
+    }
+
+    let availabilityLabel = 'No slots available';
+    if (docSessions.length > 0) {
+      if (todayAvailableSlots > 0) {
+        availabilityLabel = 'Appointments available today';
+      } else if (tomorrowAvailableSlots > 0) {
+        availabilityLabel = 'Available tomorrow';
+      } else if (futureAvailableSlots > 0) {
+        availabilityLabel = 'Upcoming slots available';
+      } else {
+        availabilityLabel = 'Fully booked';
+      }
+    }
+
+    return {
+      ...doc,
+      isOnline: doctorPresence.isDoctorOnline(doc.id),
+      availableSlots: futureAvailableSlots,
+      todayAvailableSlots,
+      tomorrowAvailableSlots,
+      hasPublishedSessions: docSessions.length > 0,
+      availabilityLabel,
+    };
+  });
+}
 
 // ─── GET /api/doctors/specialties ─────────────────────────────────────────────
 // Must be defined BEFORE /:id to avoid route conflict
@@ -114,9 +188,10 @@ router.get('/search', async (req: Request, res: Response): Promise<void> => {
       `;
 
       const total = Number(countResult[0]?.total ?? 0);
+      const enrichedDoctors = await attachPresenceAndAvailability(doctors);
 
       res.status(200).json({
-        doctors,
+        doctors: enrichedDoctors,
         pagination: {
           total,
           page: pageNum,
@@ -160,8 +235,10 @@ router.get('/search', async (req: Request, res: Response): Promise<void> => {
       prisma.doctor.count({ where }),
     ]);
 
+    const enrichedDoctors = await attachPresenceAndAvailability(doctors);
+
     res.status(200).json({
-      doctors,
+      doctors: enrichedDoctors,
       pagination: {
         total,
         page: pageNum,
@@ -220,7 +297,8 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    res.status(200).json({ doctor });
+    const [enrichedDoctor] = await attachPresenceAndAvailability([doctor]);
+    res.status(200).json({ doctor: enrichedDoctor });
   } catch (error) {
     console.error('Get doctor error:', error);
     res.status(500).json({ error: 'Could not fetch doctor.' });

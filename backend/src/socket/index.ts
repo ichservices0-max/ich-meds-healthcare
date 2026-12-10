@@ -2,6 +2,7 @@ import http from 'http';
 import { Server, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import prisma from '../lib/prisma';
+import { doctorPresence, syncDoctorOnlineDb } from '../services/doctorPresence';
 
 // ─── Exported io instance ─────────────────────────────────────────────────────
 let io: Server;
@@ -35,7 +36,7 @@ export function setupSocket(server: http.Server): Server {
     pingInterval: 25000,
   });
 
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
     const secret = process.env.JWT_SECRET;
     if (!token || !secret) {
@@ -43,19 +44,49 @@ export function setupSocket(server: http.Server): Server {
     }
     try {
       const decoded = jwt.verify(token, secret) as { id: string; role?: string };
-      if (decoded.role === 'registration') {
-        return next(new Error('Registration payment required'));
+      if (decoded.role === 'registration' || decoded.role === 'doctor_registration') {
+        return next(new Error('Registration verification required'));
+      }
+      const role = decoded.role || 'patient';
+      if (role === 'doctor') {
+        const doctor = await prisma.doctor.findUnique({
+          where: { id: decoded.id },
+          select: { id: true, isBlocked: true, deletedAt: true },
+        });
+        if (!doctor || doctor.deletedAt || doctor.isBlocked) {
+          return next(new Error('Doctor account unavailable'));
+        }
       }
       socket.data.userId = decoded.id;
-      socket.data.role = decoded.role || 'patient';
+      socket.data.role = role;
+      const rawSessionId = socket.handshake.auth?.sessionId;
+      socket.data.presenceSessionId =
+        typeof rawSessionId === 'string' && rawSessionId.trim()
+          ? rawSessionId.trim().slice(0, 128)
+          : socket.id;
       next();
     } catch {
       next(new Error('Invalid or expired token'));
     }
   });
 
+  doctorPresence.startSweeper(async (doctorId) => {
+    await syncDoctorOnlineDb(doctorId, false);
+    io?.emit('doctor-online-status', { doctorId, isOnline: false });
+  });
+
   io.on('connection', (socket: Socket) => {
     console.log(`[Socket.io] Client connected: ${socket.id} (${socket.data.role}:${socket.data.userId})`);
+
+    if (socket.data.role === 'doctor' && socket.data.userId) {
+      const doctorId = socket.data.userId as string;
+      const sessionId = socket.data.presenceSessionId as string;
+      const res = doctorPresence.markOnline(doctorId, sessionId, 'socket');
+      if (res.changed) {
+        syncDoctorOnlineDb(doctorId, true);
+        io.emit('doctor-online-status', { doctorId, isOnline: true });
+      }
+    }
 
     // ── Join appointment room ──────────────────────────────────────────────────
     socket.on('join-room', async (appointmentId: string) => {
@@ -162,31 +193,30 @@ export function setupSocket(server: http.Server): Server {
       },
     );
 
-    // ── Doctor online/offline status ──────────────────────────────────────────
-    socket.on(
-      'doctor-status',
-      async (payload: { doctorId: string; isOnline: boolean }) => {
-        try {
-          const { doctorId, isOnline } = payload;
-          if (!doctorId || typeof isOnline !== 'boolean') return;
-          if (socket.data.role !== 'doctor' || socket.data.userId !== doctorId) return;
-
-          await prisma.doctor.update({
-            where: { id: doctorId },
-            data: { isOnline },
-          });
-
-          io.emit('doctor-online-status', { doctorId, isOnline });
-          console.log(`[Socket.io] Doctor ${doctorId} is now ${isOnline ? 'online' : 'offline'}`);
-        } catch (error) {
-          console.error('[Socket.io] doctor-status error:', error);
-        }
-      },
-    );
+    // ── Doctor heartbeat & presence ──────────────────────────────────────────
+    socket.on('doctor-heartbeat', () => {
+      if (socket.data.role !== 'doctor' || !socket.data.userId) return;
+      const doctorId = socket.data.userId as string;
+      const sessionId = socket.data.presenceSessionId as string;
+      const res = doctorPresence.heartbeat(doctorId, sessionId, 'socket');
+      if (res.changed) {
+        syncDoctorOnlineDb(doctorId, true);
+        io.emit('doctor-online-status', { doctorId, isOnline: true });
+      }
+    });
 
     // ── Disconnect ────────────────────────────────────────────────────────────
     socket.on('disconnect', (reason: string) => {
       console.log(`[Socket.io] Client disconnected: ${socket.id} (reason: ${reason})`);
+      if (socket.data.role === 'doctor' && socket.data.userId) {
+        const doctorId = socket.data.userId as string;
+        const sessionId = socket.data.presenceSessionId as string;
+        const res = doctorPresence.markOffline(doctorId, sessionId);
+        if (res.changed) {
+          syncDoctorOnlineDb(doctorId, false);
+          io.emit('doctor-online-status', { doctorId, isOnline: false });
+        }
+      }
     });
   });
 

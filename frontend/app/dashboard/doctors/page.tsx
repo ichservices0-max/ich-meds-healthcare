@@ -5,24 +5,13 @@ import { motion } from 'framer-motion'
 import { Search, MapPin, SlidersHorizontal, Navigation, X } from 'lucide-react'
 import { doctorsApi } from '@/lib/api'
 import type { Doctor } from '@/lib/api'
+import { getSocket } from '@/lib/socket'
 import DoctorCard from '@/components/DoctorCard'
 import BookingDrawer from '@/components/BookingDrawer'
 
 const SPECIALTIES = [
   'All', 'Cardiologist', 'Neurologist', 'Dermatologist', 'Orthopedist',
   'Pediatrician', 'Psychiatrist', 'Gynecologist', 'Ophthalmologist', 'Dentist', 'ENT',
-]
-
-const MOCK_DOCTORS: Doctor[] = [
-  { _id: '1', name: 'Dr. Sarah Mitchell', specialty: 'Cardiologist', city: 'New York', rating: 4.9, reviewCount: 312, fee: 120, availableSlots: 5, isOnline: true, isVerified: true, experience: 12 },
-  { _id: '2', name: 'Dr. James Chen', specialty: 'Neurologist', city: 'San Francisco', rating: 4.8, reviewCount: 245, fee: 150, availableSlots: 3, isOnline: true, isVerified: true, experience: 15 },
-  { _id: '3', name: 'Dr. Priya Sharma', specialty: 'Dermatologist', city: 'Los Angeles', rating: 4.7, reviewCount: 189, fee: 90, availableSlots: 8, isOnline: false, isVerified: true, experience: 8 },
-  { _id: '4', name: 'Dr. Michael Torres', specialty: 'Orthopedist', city: 'Chicago', rating: 4.6, reviewCount: 156, fee: 130, availableSlots: 2, isOnline: true, isVerified: true, experience: 20 },
-  { _id: '5', name: 'Dr. Emily Watson', specialty: 'Pediatrician', city: 'Houston', rating: 4.9, reviewCount: 401, fee: 80, availableSlots: 6, isOnline: false, isVerified: true, experience: 10 },
-  { _id: '6', name: 'Dr. David Park', specialty: 'Psychiatrist', city: 'Seattle', rating: 4.7, reviewCount: 178, fee: 140, availableSlots: 4, isOnline: true, isVerified: false, experience: 14 },
-  { _id: '7', name: 'Dr. Aisha Rahman', specialty: 'Gynecologist', city: 'Miami', rating: 4.8, reviewCount: 267, fee: 110, availableSlots: 7, isOnline: true, isVerified: true, experience: 11 },
-  { _id: '8', name: 'Dr. Robert Klein', specialty: 'Cardiologist', city: 'Boston', rating: 4.5, reviewCount: 134, fee: 160, availableSlots: 0, isOnline: false, isVerified: true, experience: 25 },
-  { _id: '9', name: 'Dr. Mei Lin', specialty: 'Ophthalmologist', city: 'Phoenix', rating: 4.8, reviewCount: 203, fee: 95, availableSlots: 5, isOnline: true, isVerified: true, experience: 9 },
 ]
 
 const container = {
@@ -35,8 +24,8 @@ const item = {
 }
 
 export default function DoctorsPage() {
-  const [doctors, setDoctors] = useState<Doctor[]>(MOCK_DOCTORS)
-  const [isLoading, setIsLoading] = useState(false)
+  const [doctors, setDoctors] = useState<Doctor[]>([])
+  const [isLoading, setIsLoading] = useState(true)
   const [selectedSpecialty, setSelectedSpecialty] = useState('All')
   const [city, setCity] = useState('')
   const [radius, setRadius] = useState(25)
@@ -57,18 +46,29 @@ export default function DoctorsPage() {
       .then((res: any) => setDoctors(res.data.doctors || []))
       .catch((err) => {
         console.error('Failed to fetch doctors:', err);
-        // Filter mock data client-side
-        let filtered = MOCK_DOCTORS
-        if (selectedSpecialty !== 'All') {
-          filtered = filtered.filter((d) => d.specialty === selectedSpecialty)
-        }
-        if (city) {
-          filtered = filtered.filter((d) => d.city.toLowerCase().includes(city.toLowerCase()))
-        }
-        setDoctors(filtered)
+        setDoctors([]);
       })
       .finally(() => setIsLoading(false))
   }, [selectedSpecialty, city, radius, userCoords])
+
+  useEffect(() => {
+    try {
+      const socket = getSocket()
+      const handlePresence = (payload: { doctorId: string; isOnline: boolean }) => {
+        setDoctors((prev) =>
+          prev.map((d) =>
+            (d.id || d._id) === payload.doctorId ? { ...d, isOnline: payload.isOnline } : d
+          )
+        )
+      }
+      socket.on('doctor-online-status', handlePresence)
+      return () => {
+        socket.off('doctor-online-status', handlePresence)
+      }
+    } catch {
+      return undefined
+    }
+  }, [])
 
   const filteredDoctors = doctors.filter((d) =>
     searchQuery === '' || d.name.toLowerCase().includes(searchQuery.toLowerCase()) || d.specialty.toLowerCase().includes(searchQuery.toLowerCase())
@@ -93,7 +93,7 @@ export default function DoctorsPage() {
       {/* Header */}
       <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
         <h1 className="section-title text-3xl">Find Doctors</h1>
-        <p className="section-subtitle text-base mt-1">Search from 240+ verified specialists</p>
+        <p className="section-subtitle text-base mt-1">Search verified specialists and book available appointments</p>
       </motion.div>
 
       {/* Search + filter bar */}

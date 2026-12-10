@@ -8,6 +8,8 @@ import { authenticateDoctor } from '../middleware/auth';
 import { bucket } from '../lib/firebase';
 import { v4 as uuidv4 } from 'uuid';
 import { authIpLimiter, authAccountLimiter } from '../middleware/rateLimiter';
+import { doctorPresence, syncDoctorOnlineDb } from '../services/doctorPresence';
+import { getIO } from '../socket';
 
 const router = express.Router();
 
@@ -233,6 +235,60 @@ router.post('/verify-firebase', authIpLimiter, authAccountLimiter, async (req, r
   } catch (error: any) {
     console.error('Firebase Verify Error:', error);
     res.status(401).json({ error: 'Invalid or expired OTP token' });
+  }
+});
+
+// @route   POST /api/doctor/auth/presence/heartbeat
+// @desc    Record authenticated doctor presence heartbeat for a session
+router.post('/presence/heartbeat', authenticateDoctor, async (req, res) => {
+  try {
+    const doctorId = req.user!.id;
+    const rawSessionId = req.body?.sessionId;
+    const sessionId =
+      typeof rawSessionId === 'string' && rawSessionId.trim()
+        ? rawSessionId.trim().slice(0, 128)
+        : `http:${doctorId}`;
+
+    const result = doctorPresence.heartbeat(doctorId, sessionId, 'http');
+    if (result.changed) {
+      await syncDoctorOnlineDb(doctorId, true);
+      try {
+        getIO().emit('doctor-online-status', { doctorId, isOnline: true });
+      } catch {
+        // Socket server not initialized in unit tests
+      }
+    }
+    return res.json({ isOnline: result.isOnline });
+  } catch (error) {
+    console.error('Doctor presence heartbeat error:', error);
+    return res.status(500).json({ error: 'Could not update presence.' });
+  }
+});
+
+// @route   POST /api/doctor/auth/presence/logout
+// @desc    Mark a doctor session offline on explicit logout
+router.post('/presence/logout', authenticateDoctor, async (req, res) => {
+  try {
+    const doctorId = req.user!.id;
+    const rawSessionId = req.body?.sessionId;
+    const sessionId =
+      typeof rawSessionId === 'string' && rawSessionId.trim()
+        ? rawSessionId.trim().slice(0, 128)
+        : `http:${doctorId}`;
+
+    const result = doctorPresence.markOffline(doctorId, sessionId);
+    if (result.changed) {
+      await syncDoctorOnlineDb(doctorId, false);
+      try {
+        getIO().emit('doctor-online-status', { doctorId, isOnline: false });
+      } catch {
+        // Socket server not initialized in unit tests
+      }
+    }
+    return res.json({ isOnline: result.isOnline });
+  } catch (error) {
+    console.error('Doctor presence logout error:', error);
+    return res.status(500).json({ error: 'Could not clear presence.' });
   }
 });
 

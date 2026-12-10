@@ -1,8 +1,9 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import axios from 'axios';
+import { io, Socket } from 'socket.io-client';
 
 interface Doctor {
   id: string;
@@ -32,6 +33,77 @@ export const DoctorAuthProvider = ({ children }: { children: ReactNode }) => {
   const [loading, setLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
+  const presenceSocketRef = useRef<Socket | null>(null);
+  const presenceSessionIdRef = useRef<string | null>(null);
+
+  const getPresenceSessionId = () => {
+    if (presenceSessionIdRef.current) return presenceSessionIdRef.current;
+    if (typeof window !== 'undefined') {
+      const existing = window.sessionStorage.getItem('doctorPresenceSessionId');
+      if (existing) {
+        presenceSessionIdRef.current = existing;
+        return existing;
+      }
+      const generated =
+        typeof window.crypto?.randomUUID === 'function'
+          ? window.crypto.randomUUID()
+          : `doc_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      window.sessionStorage.setItem('doctorPresenceSessionId', generated);
+      presenceSessionIdRef.current = generated;
+      return generated;
+    }
+    return `doc_${Date.now()}`;
+  };
+
+  useEffect(() => {
+    if (loading || !doctor) {
+      if (presenceSocketRef.current) {
+        presenceSocketRef.current.disconnect();
+        presenceSocketRef.current = null;
+      }
+      return;
+    }
+
+    const token = typeof window !== 'undefined' ? localStorage.getItem('doctorToken') : null;
+    if (!token) return;
+
+    const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in').replace(/\/+$/, '');
+    const socketUrl = (process.env.NEXT_PUBLIC_SOCKET_URL || process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in').replace(/\/+$/, '');
+    const sessionId = getPresenceSessionId();
+
+    const sock = io(socketUrl, {
+      auth: { token, sessionId },
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+    });
+    presenceSocketRef.current = sock;
+
+    const sendHttpHeartbeat = () => {
+      axios.post(
+        `${baseUrl}/api/doctor/auth/presence/heartbeat`,
+        { sessionId },
+        { headers: { Authorization: `Bearer ${token}` } },
+      ).catch(() => {});
+    };
+
+    sendHttpHeartbeat();
+
+    const heartbeatTimer = setInterval(() => {
+      if (sock.connected) {
+        sock.emit('doctor-heartbeat');
+      } else {
+        sendHttpHeartbeat();
+      }
+    }, 15_000);
+
+    return () => {
+      clearInterval(heartbeatTimer);
+      sock.disconnect();
+      if (presenceSocketRef.current === sock) {
+        presenceSocketRef.current = null;
+      }
+    };
+  }, [doctor?.id, loading]);
 
   useEffect(() => {
     const initAuth = async () => {
@@ -72,6 +144,20 @@ export const DoctorAuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const logout = () => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('doctorToken') : null;
+    const sessionId = presenceSessionIdRef.current || (typeof window !== 'undefined' ? window.sessionStorage.getItem('doctorPresenceSessionId') : null);
+    if (token && sessionId) {
+      const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'https://api.ichmeds.in').replace(/\/+$/, '');
+      axios.post(
+        `${baseUrl}/api/doctor/auth/presence/logout`,
+        { sessionId },
+        { headers: { Authorization: `Bearer ${token}` } },
+      ).catch(() => {});
+    }
+    if (presenceSocketRef.current) {
+      presenceSocketRef.current.disconnect();
+      presenceSocketRef.current = null;
+    }
     localStorage.removeItem('doctorToken');
     setDoctor(null);
     router.push('/doctor/login');

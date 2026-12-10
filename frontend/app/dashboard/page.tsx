@@ -10,6 +10,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext'
 import { appointmentsApi, authApi, doctorsApi, notificationsApi } from '@/lib/api'
 import { VIDEO_CONSULTATION_ENABLED, MEDICAL_REPORTS_ENABLED } from '@/lib/features'
+import { getSocket } from '@/lib/socket'
 import type { Appointment, Doctor, Notification } from '@/lib/api'
 import DoctorCard from '@/components/DoctorCard'
 import BookingDrawer from '@/components/BookingDrawer'
@@ -93,6 +94,25 @@ export default function DashboardHome() {
       setIsLoading(false)
       setStatsLoading(false)
     })
+  }, [])
+
+  useEffect(() => {
+    try {
+      const socket = getSocket()
+      const handlePresence = (payload: { doctorId: string; isOnline: boolean }) => {
+        setDoctors((prev) =>
+          prev.map((d) =>
+            (d.id || d._id) === payload.doctorId ? { ...d, isOnline: payload.isOnline } : d
+          )
+        )
+      }
+      socket.on('doctor-online-status', handlePresence)
+      return () => {
+        socket.off('doctor-online-status', handlePresence)
+      }
+    } catch {
+      return undefined
+    }
   }, [])
 
   const activeAppointments = appointments.filter((a) => !INACTIVE_APPOINTMENT_STATUSES.has(a.status))

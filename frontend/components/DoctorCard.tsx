@@ -36,7 +36,7 @@ export default function DoctorCard({ doctor, onBook }: DoctorCardProps) {
             alt={doctor.name}
             className="w-14 h-14 rounded-2xl border-2 border-primary-100 object-cover"
           />
-          {doctor.isOnline && (
+          {doctor.isOnline === true && (
             <span className="absolute -bottom-1 -right-1">
               <LivePulseRing size="sm" color="green" />
             </span>
@@ -57,11 +57,21 @@ export default function DoctorCard({ doctor, onBook }: DoctorCardProps) {
           </div>
         </div>
 
-        {/* Online badge */}
-        {doctor.isOnline ? (
-          <span className="badge-success shrink-0">Online</span>
+        {/* Presence badge (independent of appointment availability) */}
+        {doctor.isOnline === true ? (
+          <span className="badge-success shrink-0 inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            Online
+          </span>
+        ) : doctor.isOnline === false ? (
+          <span className="badge bg-ink-100 text-ink-500 border border-ink-200 shrink-0 inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-ink-400" />
+            Offline
+          </span>
         ) : (
-          <span className="badge bg-ink-100 text-ink-500 border border-ink-200 shrink-0">Offline</span>
+          <span className="badge bg-slate-100 text-slate-500 border border-slate-200 shrink-0">
+            Status unavailable
+          </span>
         )}
       </div>
 
@@ -94,26 +104,43 @@ export default function DoctorCard({ doctor, onBook }: DoctorCardProps) {
         )}
       </div>
 
-      {/* Experience */}
-      <div className="flex items-center gap-2 py-2 border-y border-ink-100">
-        <span className="text-xs font-medium text-ink-500">{doctor.experience ?? 0} years experience</span>
-        <span className="w-1 h-1 bg-ink-300 rounded-full" />
-        {doctor.availableSlots === undefined || doctor.availableSlots > 0 ? (
-          <span className="text-xs text-emerald-600 font-semibold">Available today</span>
-        ) : (
-          <span className="text-xs text-ink-400">Fully booked</span>
-        )}
-      </div>
+      {/* Experience & published appointment availability */}
+      {(() => {
+        const hasSlots = (doctor.availableSlots ?? 0) > 0
+        const availabilityText =
+          doctor.availabilityLabel ||
+          (hasSlots
+            ? (doctor.todayAvailableSlots ?? 0) > 0
+              ? 'Appointments available today'
+              : (doctor.tomorrowAvailableSlots ?? 0) > 0
+              ? 'Available tomorrow'
+              : 'Upcoming slots available'
+            : doctor.hasPublishedSessions
+            ? 'Fully booked'
+            : 'No slots available')
 
-      {/* CTA */}
-      <motion.button
-        whileTap={{ scale: 0.97 }}
-        onClick={() => onBook(doctor)}
-        disabled={doctor.availableSlots === 0}
-        className="btn-primary w-full text-sm py-2.5 shadow-sm hover:shadow-glow-indigo disabled:shadow-none"
-      >
-        {doctor.availableSlots === 0 ? 'Join Waitlist' : 'Book Appointment'}
-      </motion.button>
+        return (
+          <>
+            <div className="flex items-center gap-2 py-2 border-y border-ink-100">
+              <span className="text-xs font-medium text-ink-500">{doctor.experience ?? 0} years experience</span>
+              <span className="w-1 h-1 bg-ink-300 rounded-full" />
+              <span className={`text-xs font-semibold ${hasSlots ? 'text-emerald-600' : 'text-ink-400'}`}>
+                {availabilityText}
+              </span>
+            </div>
+
+            {/* CTA — booking depends solely on published slot capacity, never on doctor online status */}
+            <motion.button
+              whileTap={{ scale: 0.97 }}
+              onClick={() => onBook(doctor)}
+              disabled={!hasSlots}
+              className="btn-primary w-full text-sm py-2.5 shadow-sm hover:shadow-glow-indigo disabled:shadow-none disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {hasSlots ? 'Book Appointment' : doctor.hasPublishedSessions ? 'Fully Booked' : 'No Slots Available'}
+            </motion.button>
+          </>
+        )
+      })()}
     </motion.div>
   )
 }
