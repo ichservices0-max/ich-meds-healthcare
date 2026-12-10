@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiClock, FiUsers, FiChevronRight, FiVideo, FiMapPin, FiCheckCircle } from 'react-icons/fi';
 import { Appointment } from '@/lib/api';
+import { VIDEO_CONSULTATION_ENABLED } from '@/lib/features';
 import { getSocket } from '@/lib/socket';
 import Link from 'next/link';
 
@@ -93,12 +94,12 @@ export default function LiveQueueTracker({ appointment }: LiveQueueTrackerProps)
           >
             <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mb-4 relative">
               <motion.div animate={{ scale: [1, 1.2, 1] }} transition={{ repeat: Infinity, duration: 1.5 }} className="absolute inset-0 bg-green-200 rounded-full opacity-50 blur-md" />
-              {appointment.type === 'video' ? <FiVideo className="w-8 h-8 text-green-600 relative z-10" /> : <FiMapPin className="w-8 h-8 text-green-600 relative z-10" />}
+              {VIDEO_CONSULTATION_ENABLED && appointment.type === 'video' ? <FiVideo className="w-8 h-8 text-green-600 relative z-10" /> : <FiMapPin className="w-8 h-8 text-green-600 relative z-10" />}
             </div>
             <h4 className="text-2xl font-black text-green-600 mb-1">It's Your Turn!</h4>
             <p className="text-sm text-ink-600 font-medium mb-6">The doctor is ready for you now.</p>
             
-            {appointment.type === 'video' ? (
+            {VIDEO_CONSULTATION_ENABLED && appointment.type === 'video' ? (
               <Link href="/dashboard/appointments" className="btn-primary w-full animate-pulse shadow-green-500/30">
                 Join Video Call
               </Link>

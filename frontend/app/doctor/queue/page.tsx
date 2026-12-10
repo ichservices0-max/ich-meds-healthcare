@@ -4,9 +4,10 @@ import { useDoctorAuth } from '@/contexts/DoctorAuthContext';
 import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiUsers, FiClock, FiVideo, FiCheckCircle, FiChevronRight } from 'react-icons/fi';
+import { FiUsers, FiClock, FiVideo, FiCheckCircle, FiChevronRight, FiPhone } from 'react-icons/fi';
 import dynamic from 'next/dynamic';
 import { DoctorSession } from '@/lib/api';
+import { VIDEO_CONSULTATION_ENABLED } from '@/lib/features';
 
 const VideoConsultation = dynamic(() => import('@/components/VideoConsultation'), {
   ssr: false,
@@ -186,9 +187,17 @@ export default function QueueManager() {
                             <p className={`font-bold ${isServing ? 'text-primary-900' : 'text-ink-700'}`}>
                               {appt.patient?.name || `Patient (${appt.patientId.substring(0, 8)})`}
                             </p>
+                            {appt.patient?.phone && (
+                              <a
+                                href={`tel:${appt.patient.phone}`}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-primary-600 hover:underline mt-0.5"
+                              >
+                                <FiPhone className="w-3 h-3" /> {appt.patient.phone}
+                              </a>
+                            )}
                             <p className="text-xs text-ink-500 font-medium flex items-center mt-0.5">
-                              {appt.type === 'video' ? <FiVideo className="mr-1" /> : <FiUsers className="mr-1" />}
-                              {appt.type.toUpperCase()} • {appt.status}
+                              {VIDEO_CONSULTATION_ENABLED && appt.type === 'video' ? <FiVideo className="mr-1" /> : <FiUsers className="mr-1" />}
+                              {VIDEO_CONSULTATION_ENABLED ? appt.type.toUpperCase() : 'IN-PERSON'} • {appt.status}
                             </p>
                           </div>
                           <div className="flex flex-col items-end justify-center gap-2">
@@ -213,7 +222,7 @@ export default function QueueManager() {
                                   Skip
                                 </button>
                               )}
-                              {appt.status === 'IN_CONSULTATION' && appt.type === 'video' && (
+                              {VIDEO_CONSULTATION_ENABLED && appt.status === 'IN_CONSULTATION' && appt.type === 'video' && (
                                 <button 
                                   onClick={() => {
                                     setCurrentVideoRoomId(appt.id);
@@ -240,12 +249,14 @@ export default function QueueManager() {
         </div>
       </div>
 
-      <VideoConsultation 
-        isOpen={isVideoOpen}
-        onClose={() => setIsVideoOpen(false)}
-        doctor={doctor as any}
-        roomId={currentVideoRoomId}
-      />
+      {VIDEO_CONSULTATION_ENABLED && (
+        <VideoConsultation 
+          isOpen={isVideoOpen}
+          onClose={() => setIsVideoOpen(false)}
+          doctor={doctor as any}
+          roomId={currentVideoRoomId}
+        />
+      )}
     </div>
   );
 }

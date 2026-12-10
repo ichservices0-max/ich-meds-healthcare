@@ -10,12 +10,13 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { notificationsApi } from '@/lib/api'
+import { MEDICAL_REPORTS_ENABLED } from '@/lib/features'
 
 const navItems = [
   { href: '/dashboard', label: 'Home', icon: Home },
   { href: '/dashboard/doctors', label: 'Find Doctors', icon: Users },
   { href: '/dashboard/appointments', label: 'Appointments', icon: Calendar },
-  { href: '/dashboard/records', label: 'Medical Records', icon: FileText },
+  ...(MEDICAL_REPORTS_ENABLED ? [{ href: '/dashboard/records', label: 'Medical Records', icon: FileText }] : []),
   { href: '/dashboard/notifications', label: 'Notifications', icon: Bell },
   { href: '/dashboard/help', label: 'Help Center', icon: HelpCircle },
   { href: '/dashboard/settings', label: 'Settings', icon: Settings },

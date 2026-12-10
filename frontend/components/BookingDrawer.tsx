@@ -3,9 +3,10 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Calendar, Users, CheckCircle, Loader2, ChevronLeft, ChevronRight, Clock } from 'lucide-react'
+import { X, Calendar, Users, CheckCircle, Loader2, ChevronLeft, ChevronRight, Clock, Phone } from 'lucide-react'
 import type { Doctor, DoctorSession } from '@/lib/api'
-import { appointmentsApi, doctorsApi } from '@/lib/api'
+import api, { appointmentsApi, doctorsApi } from '@/lib/api'
+import { VIDEO_CONSULTATION_ENABLED } from '@/lib/features'
 import PreCheckFormModal from '@/components/PreCheckFormModal'
 
 interface BookingDrawerProps {
@@ -30,7 +31,11 @@ export default function BookingDrawer({ doctor, isOpen, onClose, onBooked }: Boo
   const [selectedSession, setSelectedSession] = useState<DoctorSession | null>(null)
   const [sessions, setSessions] = useState<DoctorSession[]>([])
   const [notes, setNotes] = useState('')
-  const [appointmentType, setAppointmentType] = useState<'video' | 'in-person'>('video')
+  const [patientPhone, setPatientPhone] = useState('')
+  const [phoneError, setPhoneError] = useState<string | null>(null)
+  const [appointmentType, setAppointmentType] = useState<'video' | 'in-person'>(
+    VIDEO_CONSULTATION_ENABLED ? 'video' : 'in-person'
+  )
   const [isLoading, setIsLoading] = useState(false)
   const [step, setStep] = useState<'select' | 'confirm' | 'success'>('select')
   const [bookedAppointmentId, setBookedAppointmentId] = useState<string | null>(null)
@@ -44,8 +49,18 @@ export default function BookingDrawer({ doctor, isOpen, onClose, onBooked }: Boo
       setSelectedDate(null)
       setSelectedSession(null)
       setNotes('')
+      setPhoneError(null)
+      setAppointmentType(VIDEO_CONSULTATION_ENABLED ? 'video' : 'in-person')
       setBookedAppointmentId(null)
       setShowPreCheck(false)
+      api.get('/auth/me')
+        .then((res) => {
+          const p = res.data?.patient || res.data?.data || {}
+          setPatientPhone(p.phone || '')
+        })
+        .catch(() => {
+          setPatientPhone('')
+        })
     }
   }, [isOpen])
 
@@ -63,16 +78,33 @@ export default function BookingDrawer({ doctor, isOpen, onClose, onBooked }: Boo
       .finally(() => setIsLoading(false))
   }, [selectedDate, doctor])
 
+  const validatePhone = (raw: string): string | null => {
+    const normalized = raw.trim().replace(/[\s\-().]/g, '')
+    if (!normalized) return 'Mobile number is required before confirming your appointment.'
+    if (!/^\+?[1-9]\d{9,14}$/.test(normalized)) {
+      return 'Please enter a valid 10 to 15 digit mobile number.'
+    }
+    return null
+  }
+
   async function handleConfirm() {
     if (!doctor || !selectedDate || !selectedSession) return
+    const errMsg = validatePhone(patientPhone)
+    if (errMsg) {
+      setPhoneError(errMsg)
+      return
+    }
+    setPhoneError(null)
     setIsLoading(true)
     try {
       const doctorId = doctor.id || doctor._id;
+      const normalizedPhone = patientPhone.trim().replace(/[\s\-().]/g, '');
       const res = await appointmentsApi.create({
         doctorId: doctorId!,
         sessionId: selectedSession.id,
         notes,
-        type: appointmentType,
+        type: VIDEO_CONSULTATION_ENABLED ? appointmentType : 'in-person',
+        patientPhone: normalizedPhone,
       })
       const resData = res.data as any;
       const newId = resData?.data?.id || resData?.id || resData?.appointment?.id || null;
@@ -145,8 +177,8 @@ export default function BookingDrawer({ doctor, isOpen, onClose, onBooked }: Boo
                     {/* Appointment type */}
                     <div className="py-4">
                       <p className="text-sm font-semibold text-slate-300 mb-3">Appointment Type</p>
-                      <div className="grid grid-cols-2 gap-3">
-                        {(['video', 'in-person'] as const).map((type) => (
+                      <div className={`grid ${VIDEO_CONSULTATION_ENABLED ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
+                        {(VIDEO_CONSULTATION_ENABLED ? (['video', 'in-person'] as const) : (['in-person'] as const)).map((type) => (
                           <button
                             key={type}
                             onClick={() => setAppointmentType(type)}
@@ -266,33 +298,61 @@ export default function BookingDrawer({ doctor, isOpen, onClose, onBooked }: Boo
                       </motion.div>
                     )}
 
-                    {/* Notes */}
+                    {/* Patient phone + Notes */}
                     {selectedSession && (
-                      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="py-4 border-t border-white/5">
-                        <label className="text-sm font-semibold text-slate-300 mb-2 block">Notes (optional)</label>
-                        <textarea
-                          value={notes}
-                          onChange={(e) => setNotes(e.target.value)}
-                          placeholder="Describe your symptoms or reason for visit..."
-                          rows={3}
-                          className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-primary-500 resize-none text-sm"
-                        />
-                      </motion.div>
+                      <>
+                        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="py-4 border-t border-white/5">
+                          <label className="text-sm font-semibold text-slate-300 mb-2 flex items-center gap-1.5">
+                            <Phone className="w-3.5 h-3.5 text-primary-400" /> Patient Mobile Number <span className="text-red-400">*</span>
+                          </label>
+                          <input
+                            type="tel"
+                            value={patientPhone}
+                            onChange={(e) => {
+                              setPatientPhone(e.target.value)
+                              if (phoneError) setPhoneError(null)
+                            }}
+                            placeholder="Enter 10-digit mobile number (e.g. +919876543210)"
+                            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
+                          />
+                          {phoneError && (
+                            <p className="text-xs text-red-400 mt-1.5 font-medium">{phoneError}</p>
+                          )}
+                        </motion.div>
+
+                        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="py-4 border-t border-white/5">
+                          <label className="text-sm font-semibold text-slate-300 mb-2 block">Notes (optional)</label>
+                          <textarea
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                            placeholder="Describe your symptoms or reason for visit..."
+                            rows={3}
+                            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-primary-500 resize-none text-sm"
+                          />
+                        </motion.div>
+                      </>
                     )}
 
                     {/* CTA */}
                     {appointmentType === 'in-person' ? (
                       <button
                         onClick={handleConfirm}
-                        disabled={!selectedDate || !selectedSession || isLoading}
+                        disabled={!selectedDate || !selectedSession || isLoading || !patientPhone.trim()}
                         className="w-full py-4 mt-4 bg-primary-600 hover:bg-primary-500 text-white rounded-xl font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                       >
                         {isLoading ? <><Loader2 className="w-5 h-5 animate-spin" /> Booking...</> : 'Book Appointment'}
                       </button>
                     ) : (
                       <button
-                        onClick={() => setStep('confirm')}
-                        disabled={!selectedDate || !selectedSession}
+                        onClick={() => {
+                          const errMsg = validatePhone(patientPhone)
+                          if (errMsg) {
+                            setPhoneError(errMsg)
+                            return
+                          }
+                          setStep('confirm')
+                        }}
+                        disabled={!selectedDate || !selectedSession || !patientPhone.trim()}
                         className="w-full py-4 mt-4 bg-primary-600 hover:bg-primary-500 text-white rounded-xl font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         Continue to Confirm

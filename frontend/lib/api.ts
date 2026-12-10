@@ -216,6 +216,7 @@ export interface CreateAppointmentDto {
   sessionId: string
   notes?: string
   type: 'in-person' | 'video'
+  patientPhone: string
 }
 
 export interface MedicalRecord {

@@ -6,6 +6,7 @@ import { Calendar, Clock, MapPin, Video, MessageSquare, X, Plus, FileText } from
 import Link from 'next/link'
 import { appointmentsApi } from '@/lib/api'
 import type { Appointment, Doctor } from '@/lib/api'
+import { VIDEO_CONSULTATION_ENABLED } from '@/lib/features'
 import dynamic from 'next/dynamic'
 import ChatPanel from '@/components/ChatPanel'
 const VideoConsultation = dynamic(() => import('@/components/VideoConsultation'), {
@@ -165,7 +166,7 @@ export default function AppointmentsPage() {
                           {appt.session?.sessionType} Session
                         </span>
                         <span className="flex items-center gap-2">
-                          {appt.type === 'video' ? (
+                          {VIDEO_CONSULTATION_ENABLED && appt.type === 'video' ? (
                             <><Video className="w-4 h-4 text-accent-500" /> <span className="text-accent-600">Video Consultation</span></>
                           ) : (
                             <><MapPin className="w-4 h-4 text-electric-500" /> <span className="text-electric-600">In-Person</span></>
@@ -225,7 +226,7 @@ export default function AppointmentsPage() {
                             <MessageSquare className="w-4 h-4" /> Message
                           </button>
                           
-                          {(appt.status === 'IN_PROGRESS' || appt.status === 'IN_CONSULTATION' || appt.status === 'CALLED') && appt.type === 'video' && (
+                          {VIDEO_CONSULTATION_ENABLED && (appt.status === 'IN_PROGRESS' || appt.status === 'IN_CONSULTATION' || appt.status === 'CALLED') && appt.type === 'video' && (
                             <button
                               onClick={() => { setVideoDoctor(appt.doctor); setVideoRoomId(appt.roomId || appt.id || appt._id || '') }}
                               className="btn-primary flex items-center gap-2 text-sm py-2 px-4 shadow-sm shadow-glow-indigo bg-gradient-to-r from-primary-600 to-accent-600 text-white border-0"
@@ -259,12 +260,14 @@ export default function AppointmentsPage() {
       />
 
       {/* Video consultation */}
-      <VideoConsultation
-        isOpen={!!videoDoctor}
-        onClose={() => setVideoDoctor(null)}
-        doctor={videoDoctor}
-        roomId={videoRoomId}
-      />
+      {VIDEO_CONSULTATION_ENABLED && (
+        <VideoConsultation
+          isOpen={!!videoDoctor}
+          onClose={() => setVideoDoctor(null)}
+          doctor={videoDoctor}
+          roomId={videoRoomId}
+        />
+      )}
 
       {/* Pre-Check Form */}
       <PreCheckFormModal

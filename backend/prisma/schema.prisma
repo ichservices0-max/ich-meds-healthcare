@@ -125,7 +125,7 @@ model Appointment {
   fee           Float?
   scheduledAt   DateTime?
   notes         String?
-  type          String?  @default("in-person")
+  type          String        @default("in-person")
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
   tokenNumber   Int           @default(0)

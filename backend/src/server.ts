@@ -25,6 +25,7 @@ import adminRoutes from './routes/admin';
 import paymentRoutes from './routes/payment';
 import registrationPaymentRoutes from './routes/registrationPayment';
 import prisma from './lib/prisma';
+import { isMedicalReportsEnabled } from './config/features';
 
 // â”€â”€â”€ Express App â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const app = express();
@@ -106,9 +107,16 @@ app.use(cors(corsOptionsDelegate));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// â”€â”€â”€ Static Files â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Static Files ─────────────────────────────────────────────────────────────
 const uploadsPath = path.resolve(__dirname, '../uploads');
-app.use('/uploads', express.static(uploadsPath));
+// Preserve chat attachments while blocking public access to medical reports when disabled
+app.use('/uploads/chats', express.static(path.join(uploadsPath, 'chats')));
+app.use('/uploads', (req, res, next) => {
+  if (!isMedicalReportsEnabled()) {
+    return res.status(403).json({ error: 'Medical reports access is temporarily disabled.' });
+  }
+  return express.static(uploadsPath)(req, res, next);
+});
 
 // â”€â”€â”€ Health & Debug Check â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.get(['/health', '/api/health'], (_req, res) => {

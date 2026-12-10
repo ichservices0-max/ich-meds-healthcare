@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { recordsApi } from '@/lib/api'
 import type { MedicalRecord } from '@/lib/api'
+import { MEDICAL_REPORTS_ENABLED } from '@/lib/features'
 
 type RecordType = 'prescription' | 'lab-result' | 'imaging' | 'other'
 
@@ -90,6 +91,19 @@ export default function RecordsPage() {
   }
 
   const filtered = filterType === 'all' ? records : records.filter((r) => r.type === filterType)
+
+  if (!MEDICAL_REPORTS_ENABLED) {
+    return (
+      <div className="max-w-3xl mx-auto py-12">
+        <div className="premium-card p-8 text-center space-y-3">
+          <h1 className="section-title text-2xl">Medical Records Temporarily Unavailable</h1>
+          <p className="text-sm text-ink-500">
+            The Medical Reports vault is currently disabled. Your existing records remain safely preserved, and you can continue using doctor-patient chat attachments during appointments.
+          </p>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="max-w-5xl mx-auto space-y-8">

@@ -366,12 +366,17 @@ describe('Admin Dashboard, Patient Block/Soft-Delete & Doctor Reports Tests', ()
     expect(blockedDocApi.status).toBe(403);
 
     // Blocked doctor cannot receive new appointments
-    (prisma.patient.findUnique as jest.Mock).mockResolvedValueOnce({
-      id: 'pat_1',
-      registrationPaymentStatus: 'PAID',
-      isBlocked: false,
-      deletedAt: null,
-    });
+    (prisma.patient.findUnique as jest.Mock)
+      .mockResolvedValueOnce({
+        id: 'pat_1',
+        registrationPaymentStatus: 'PAID',
+        isBlocked: false,
+        deletedAt: null,
+      })
+      .mockResolvedValueOnce({
+        id: 'pat_1',
+        phone: '9876543210',
+      });
     (prisma.doctorSession.findUnique as jest.Mock).mockResolvedValueOnce({
       id: 'sess_1',
       doctorId: 'doc_1',
@@ -386,7 +391,7 @@ describe('Admin Dashboard, Patient Block/Soft-Delete & Doctor Reports Tests', ()
     const blockedBooking = await request(app)
       .post('/api/appointments')
       .set('Authorization', `Bearer ${patientToken}`)
-      .send({ doctorId: 'doc_1', sessionId: 'sess_1' });
+      .send({ doctorId: 'doc_1', sessionId: 'sess_1', patientPhone: '9876543210' });
     expect(blockedBooking.status).toBe(403);
 
     // Public doctor search excludes blocked & deleted doctors
@@ -450,12 +455,17 @@ describe('Admin Dashboard, Patient Block/Soft-Delete & Doctor Reports Tests', ()
     expect(delLogin.status).toBe(401);
 
     // Deleted doctor cannot receive new appointments
-    (prisma.patient.findUnique as jest.Mock).mockResolvedValueOnce({
-      id: 'pat_1',
-      registrationPaymentStatus: 'PAID',
-      isBlocked: false,
-      deletedAt: null,
-    });
+    (prisma.patient.findUnique as jest.Mock)
+      .mockResolvedValueOnce({
+        id: 'pat_1',
+        registrationPaymentStatus: 'PAID',
+        isBlocked: false,
+        deletedAt: null,
+      })
+      .mockResolvedValueOnce({
+        id: 'pat_1',
+        phone: '9876543210',
+      });
     (prisma.doctorSession.findUnique as jest.Mock).mockResolvedValueOnce({
       id: 'sess_1',
       doctorId: 'doc_1',
@@ -470,7 +480,7 @@ describe('Admin Dashboard, Patient Block/Soft-Delete & Doctor Reports Tests', ()
     const delBooking = await request(app)
       .post('/api/appointments')
       .set('Authorization', `Bearer ${patientToken}`)
-      .send({ doctorId: 'doc_1', sessionId: 'sess_1' });
+      .send({ doctorId: 'doc_1', sessionId: 'sess_1', patientPhone: '9876543210' });
     expect(delBooking.status).toBe(404);
 
     // Restore doctor

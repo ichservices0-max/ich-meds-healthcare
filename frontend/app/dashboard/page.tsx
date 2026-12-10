@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { appointmentsApi, doctorsApi, notificationsApi } from '@/lib/api'
+import { VIDEO_CONSULTATION_ENABLED, MEDICAL_REPORTS_ENABLED } from '@/lib/features'
 import type { Appointment, Doctor, Notification } from '@/lib/api'
 import DoctorCard from '@/components/DoctorCard'
 import BookingDrawer from '@/components/BookingDrawer'
@@ -161,16 +162,18 @@ export default function DashboardHome() {
             </div>
             <ArrowRight className="w-4 h-4 text-ink-300 ml-auto group-hover:text-primary-600 transition-colors" />
           </Link>
-          <Link href="/dashboard/records" className="premium-card p-5 flex items-center gap-4 group hover:-translate-y-1 transition-all">
-            <div className="w-12 h-12 bg-electric-50 rounded-xl flex items-center justify-center border border-electric-100 group-hover:border-electric-300 transition-colors">
-              <FileText className="w-6 h-6 text-electric-600" />
-            </div>
-            <div>
-              <p className="font-semibold text-ink-700">View Records</p>
-              <p className="text-xs text-ink-500">Medical history vault</p>
-            </div>
-            <ArrowRight className="w-4 h-4 text-ink-300 ml-auto group-hover:text-electric-600 transition-colors" />
-          </Link>
+          {MEDICAL_REPORTS_ENABLED && (
+            <Link href="/dashboard/records" className="premium-card p-5 flex items-center gap-4 group hover:-translate-y-1 transition-all">
+              <div className="w-12 h-12 bg-electric-50 rounded-xl flex items-center justify-center border border-electric-100 group-hover:border-electric-300 transition-colors">
+                <FileText className="w-6 h-6 text-electric-600" />
+              </div>
+              <div>
+                <p className="font-semibold text-ink-700">View Records</p>
+                <p className="text-xs text-ink-500">Medical history vault</p>
+              </div>
+              <ArrowRight className="w-4 h-4 text-ink-300 ml-auto group-hover:text-electric-600 transition-colors" />
+            </Link>
+          )}
           <Link href="/dashboard/appointments" className="premium-card p-5 flex items-center gap-4 group hover:-translate-y-1 transition-all">
             <div className="w-12 h-12 bg-accent-50 rounded-xl flex items-center justify-center border border-accent-100 group-hover:border-accent-300 transition-colors">
               <Video className="w-6 h-6 text-accent-600" />
@@ -243,7 +246,7 @@ export default function DashboardHome() {
                         <Calendar className="w-3.5 h-3.5" />
                         {(appt.session?.date || appt.date) ? new Date((appt.session?.date || appt.date)!).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Scheduled'}
                       </span>
-                      {appt.type === 'video' ? (
+                      {VIDEO_CONSULTATION_ENABLED && appt.type === 'video' ? (
                         <span className="flex items-center gap-1.5 text-xs text-accent-600 font-medium">
                           <Video className="w-3.5 h-3.5" /> Video Call
                         </span>

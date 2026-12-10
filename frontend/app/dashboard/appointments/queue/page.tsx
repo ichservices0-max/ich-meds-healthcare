@@ -9,6 +9,7 @@ import axios from 'axios'
 import { getSocket } from '@/lib/socket'
 import ChatBox from '@/components/ChatBox'
 import { useAuth } from '@/contexts/AuthContext'
+import { VIDEO_CONSULTATION_ENABLED } from '@/lib/features'
 
 function QueueTrackerContent() {
   const params = useParams()
@@ -315,7 +316,7 @@ function QueueTrackerContent() {
                 {appointment.session?.sessionType} Session
               </div>
               <div className="flex items-center gap-3 text-sm font-medium text-ink-600">
-                {appointment.type === 'video' ? (
+                {VIDEO_CONSULTATION_ENABLED && appointment.type === 'video' ? (
                   <><Video className="w-4 h-4 text-accent-500" /> Video Consultation</>
                 ) : (
                   <><MapPin className="w-4 h-4 text-primary-500" /> Clinic Visit</>
@@ -333,7 +334,7 @@ function QueueTrackerContent() {
                 </div>
                 <h3 className="text-xl font-bold mb-2 text-white">It&apos;s Your Turn!</h3>
                 <p className="text-sm text-ink-300 mb-6">The doctor is ready for your consultation.</p>
-                {appointment.type === 'video' && (
+                {VIDEO_CONSULTATION_ENABLED && appointment.type === 'video' && (
                   <button className="w-full py-3 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold rounded-xl shadow-glow-emerald hover:scale-[1.02] transition-transform">
                     Join Video Call
                   </button>

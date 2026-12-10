@@ -4,11 +4,19 @@ import path from 'path';
 import fs from 'fs';
 import prisma from '../lib/prisma';
 import { protectPatient } from '../middleware/auth';
+import { isMedicalReportsEnabled } from '../config/features';
 
 const router = Router();
 
-// All records routes require authentication
+// All records routes require authentication and feature flag
 router.use(protectPatient);
+router.use((_req: Request, res: Response, next) => {
+  if (!isMedicalReportsEnabled()) {
+    res.status(403).json({ error: 'Medical reports feature is temporarily disabled.' });
+    return;
+  }
+  next();
+});
 
 // ─── Multer Configuration ──────────────────────────────────────────────────────
 const UPLOADS_DIR = process.env.VERCEL

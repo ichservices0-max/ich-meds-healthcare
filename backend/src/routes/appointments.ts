@@ -1,21 +1,67 @@
 import { Router, Request, Response } from 'express';
 import prisma from '../lib/prisma';
 import { protectPatient } from '../middleware/auth';
+import { isVideoConsultationEnabled } from '../config/features';
 
 const router = Router();
 
 // All appointment routes require authentication
 router.use(protectPatient);
 
+const normalizeAndValidatePhone = (raw: unknown): { valid: boolean; normalized: string; missing: boolean } => {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return { valid: false, normalized: '', missing: true };
+  }
+  const normalized = raw.trim().replace(/[\s\-().]/g, '');
+  const valid = /^\+?[1-9]\d{9,14}$/.test(normalized);
+  return { valid, normalized, missing: false };
+};
+
 // ─── POST /api/appointments ───────────────────────────────────────────────────
 router.post('/', async (req: Request, res: Response): Promise<void> => {
   try {
     const patientId = req.user!.id;
-    const { doctorId, sessionId, notes, type } = req.body;
+    const { doctorId, sessionId, notes, type, patientPhone } = req.body;
 
     if (!doctorId || !sessionId) {
       res.status(400).json({ error: 'doctorId and sessionId are required.' });
       return;
+    }
+
+    if (type === 'video' && !isVideoConsultationEnabled()) {
+      res.status(403).json({ error: 'Video consultation is currently disabled.' });
+      return;
+    }
+
+    const phoneCheck = normalizeAndValidatePhone(patientPhone);
+    if (phoneCheck.missing) {
+      res.status(400).json({ error: 'Patient mobile number is required to confirm an appointment.' });
+      return;
+    }
+    if (!phoneCheck.valid) {
+      res.status(400).json({ error: 'Please provide a valid mobile number (10-15 digits).' });
+      return;
+    }
+
+    const currentPatient = await prisma.patient.findUnique({
+      where: { id: patientId },
+      select: { id: true, phone: true },
+    });
+    if (!currentPatient) {
+      res.status(404).json({ error: 'Patient not found.' });
+      return;
+    }
+
+    const phoneChanged = currentPatient.phone !== phoneCheck.normalized;
+    if (phoneChanged) {
+      const existingOwner = await prisma.patient.findUnique({
+        where: { phone: phoneCheck.normalized },
+        select: { id: true },
+      });
+      if (existingOwner && existingOwner.id !== patientId) {
+        res.status(409).json({ error: 'This mobile number is already registered with another patient account.' });
+        return;
+      }
     }
 
     // Validate session exists
@@ -55,9 +101,16 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
     // Assign next available token number
     const tokenNumber = session._count.appointments + 1;
 
-    // Atomic: create appointment + create notification
-    const [appointment] = await prisma.$transaction([
-      prisma.appointment.create({
+    // Atomic: update phone if changed + create appointment + create notification
+    const appointment = await prisma.$transaction(async (tx) => {
+      if (phoneChanged) {
+        await tx.patient.update({
+          where: { id: patientId },
+          data: { phone: phoneCheck.normalized },
+        });
+      }
+
+      const created = await tx.appointment.create({
         data: {
           patientId,
           doctorId,
@@ -68,13 +121,17 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
           type: type || 'in-person',
         },
         include: {
+          patient: {
+            select: { id: true, name: true, phone: true },
+          },
           doctor: {
             select: { id: true, name: true, specialty: true, imageUrl: true },
           },
           session: true,
         },
-      }),
-      prisma.notification.create({
+      });
+
+      await tx.notification.create({
         data: {
           patientId,
           title: 'Appointment Booked',
@@ -82,8 +139,10 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
           type: 'APPOINTMENT',
           isRead: false,
         },
-      }),
-    ]);
+      });
+
+      return created;
+    });
 
     res.status(201).json({ success: true, data: appointment });
   } catch (error) {

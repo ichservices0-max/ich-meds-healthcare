@@ -8,7 +8,8 @@ import PrescriptionDigitizerModal from '@/components/PrescriptionDigitizerModal'
 import PatientFilesModal from '@/components/PatientFilesModal';
 import ChatModal from '@/components/ChatModal';
 import PreCheckViewModal from '@/components/PreCheckViewModal';
-import { FiMessageSquare, FiClipboard } from 'react-icons/fi';
+import { FiMessageSquare, FiClipboard, FiPhone } from 'react-icons/fi';
+import { MEDICAL_REPORTS_ENABLED } from '@/lib/features';
 
 export default function DoctorAppointments() {
   const { doctor, loading } = useDoctorAuth();
@@ -98,6 +99,15 @@ export default function DoctorAppointments() {
                     <div>
                       <div className="font-medium text-slate-900 dark:text-white">{apt.patient?.name}</div>
                       <div className="text-sm text-slate-500">{apt.patient?.email}</div>
+                      {apt.patient?.phone && (
+                        <a
+                          href={`tel:${apt.patient.phone}`}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-primary-600 hover:underline mt-0.5"
+                          title="Call patient for appointment coordination"
+                        >
+                          <FiPhone className="w-3 h-3" /> {apt.patient.phone}
+                        </a>
+                      )}
                     </div>
                   </div>
                 </td>
@@ -185,15 +195,17 @@ export default function DoctorAppointments() {
                         >
                           <FiFileText /> <span>AI Rx</span>
                         </button>
-                        <button
-                          onClick={() => {
-                            setSelectedPatientFiles({ id: apt.patientId || apt.patient._id || apt.patient.id, name: apt.patient.name });
-                            setIsFilesModalOpen(true);
-                          }}
-                          className="flex items-center space-x-1 bg-amber-50 text-amber-600 px-3 py-1.5 rounded-lg font-bold hover:bg-amber-100 transition-colors"
-                        >
-                          <FiFolder /> <span>Files</span>
-                        </button>
+                        {MEDICAL_REPORTS_ENABLED && (
+                          <button
+                            onClick={() => {
+                              setSelectedPatientFiles({ id: apt.patientId || apt.patient._id || apt.patient.id, name: apt.patient.name });
+                              setIsFilesModalOpen(true);
+                            }}
+                            className="flex items-center space-x-1 bg-amber-50 text-amber-600 px-3 py-1.5 rounded-lg font-bold hover:bg-amber-100 transition-colors"
+                          >
+                            <FiFolder /> <span>Files</span>
+                          </button>
+                        )}
                       </>
                     )}
 
@@ -208,15 +220,17 @@ export default function DoctorAppointments() {
                         >
                           <FiFileText /> <span>Update Rx</span>
                         </button>
-                        <button
-                          onClick={() => {
-                            setSelectedPatientFiles({ id: apt.patientId || apt.patient._id || apt.patient.id, name: apt.patient.name });
-                            setIsFilesModalOpen(true);
-                          }}
-                          className="flex items-center space-x-1 bg-amber-50 text-amber-600 px-3 py-1.5 rounded-lg font-bold hover:bg-amber-100 transition-colors"
-                        >
-                          <FiFolder /> <span>Files</span>
-                        </button>
+                        {MEDICAL_REPORTS_ENABLED && (
+                          <button
+                            onClick={() => {
+                              setSelectedPatientFiles({ id: apt.patientId || apt.patient._id || apt.patient.id, name: apt.patient.name });
+                              setIsFilesModalOpen(true);
+                            }}
+                            className="flex items-center space-x-1 bg-amber-50 text-amber-600 px-3 py-1.5 rounded-lg font-bold hover:bg-amber-100 transition-colors"
+                          >
+                            <FiFolder /> <span>Files</span>
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
@@ -244,7 +258,7 @@ export default function DoctorAppointments() {
         />
       )}
 
-      {selectedPatientFiles && (
+      {MEDICAL_REPORTS_ENABLED && selectedPatientFiles && (
         <PatientFilesModal 
           isOpen={isFilesModalOpen}
           onClose={() => {
