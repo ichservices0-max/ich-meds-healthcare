@@ -105,6 +105,19 @@ router.put('/:id/status', authenticateDoctor, async (req, res) => {
       }
     });
 
+    try {
+      const io = getIO();
+      io.to(`session_${updated.sessionId}`).emit('queue-updated', {
+        sessionId: updated.sessionId,
+        currentToken: updated.session?.currentToken ?? 0,
+        appointmentId: updated.id,
+        tokenNumber: updated.tokenNumber,
+        appointmentStatus: updated.status,
+      });
+    } catch (socketErr) {
+      console.error('Socket error emitting status queue update:', socketErr);
+    }
+
     res.json(updated);
   } catch (error) {
     console.error('Update Appointment Error:', error);
@@ -219,6 +232,7 @@ router.patch('/sessions/:id/action', authenticateDoctor, async (req, res) => {
     }
 
     let targetToken = tokenNumber || session.currentToken;
+    let updatedStatus: string | undefined;
 
     if (action === 'CALL_NEXT') {
       targetToken = session.currentToken + 1;
@@ -228,6 +242,7 @@ router.patch('/sessions/:id/action', authenticateDoctor, async (req, res) => {
         return res.status(400).json({ error: 'No more patients in queue' });
       }
       
+      updatedStatus = 'CALLED';
       await prisma.$transaction([
         prisma.doctorSession.update({
           where: { id },
@@ -239,16 +254,19 @@ router.patch('/sessions/:id/action', authenticateDoctor, async (req, res) => {
         })
       ]);
     } else if (action === 'START') {
+      updatedStatus = 'IN_CONSULTATION';
       await prisma.appointment.updateMany({
         where: { sessionId: id, tokenNumber: targetToken },
         data: { status: 'IN_CONSULTATION' },
       });
     } else if (action === 'COMPLETE') {
+      updatedStatus = 'COMPLETED';
       await prisma.appointment.updateMany({
         where: { sessionId: id, tokenNumber: targetToken },
         data: { status: 'COMPLETED' },
       });
     } else if (action === 'SKIP') {
+      updatedStatus = 'NO_SHOW';
       await prisma.appointment.updateMany({
         where: { sessionId: id, tokenNumber: targetToken },
         data: { status: 'NO_SHOW' },
@@ -262,7 +280,10 @@ router.patch('/sessions/:id/action', authenticateDoctor, async (req, res) => {
       const updatedSession = await prisma.doctorSession.findUnique({ where: { id } });
       io.to(`session_${id}`).emit('queue-updated', { 
         sessionId: id,
-        currentToken: updatedSession?.currentToken || session.currentToken 
+        currentToken: updatedSession?.currentToken || session.currentToken,
+        action,
+        tokenNumber: targetToken,
+        appointmentStatus: updatedStatus,
       });
     } catch (socketErr) {
       console.error('Socket error emitting queue update:', socketErr);

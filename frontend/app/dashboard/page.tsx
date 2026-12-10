@@ -49,6 +49,8 @@ const MOCK_NOTIFICATIONS: Notification[] = [
   { _id: 'n3', title: 'Lab Results Ready', message: 'Your blood test results are now available in Medical Records', type: 'reminder', isRead: true, createdAt: new Date(Date.now() - 86400000).toISOString() },
 ]
 
+const INACTIVE_APPOINTMENT_STATUSES = new Set(['COMPLETED', 'NO_SHOW', 'CANCELLED', 'REJECTED'])
+
 export default function DashboardHome() {
   const { patient } = useAuth()
   const [appointments, setAppointments] = useState<Appointment[]>(MOCK_APPOINTMENTS)
@@ -56,6 +58,12 @@ export default function DashboardHome() {
   const [notifications, setNotifications] = useState<Notification[]>(MOCK_NOTIFICATIONS)
   const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+
+  const refreshUpcomingAppointments = () => {
+    appointmentsApi.getAll('upcoming')
+      .then((res) => setAppointments(res.data.data || []))
+      .catch(() => {})
+  }
 
   useEffect(() => {
     setIsLoading(true)
@@ -70,8 +78,14 @@ export default function DashboardHome() {
     }).finally(() => setIsLoading(false))
   }, [])
 
+  const activeAppointments = appointments.filter((a) => !INACTIVE_APPOINTMENT_STATUSES.has(a.status))
+  const activeTodayAppointment = activeAppointments.find((a) => {
+    const d = a.session?.date || a.date
+    return Boolean(d && new Date(d).setHours(0, 0, 0, 0) === new Date().setHours(0, 0, 0, 0) && a.session)
+  })
+
   const stats = [
-    { label: 'Upcoming Appointments', value: appointments.length, icon: Calendar, color: 'bg-primary-50 text-primary-600 border-primary-100' },
+    { label: 'Upcoming Appointments', value: activeAppointments.length, icon: Calendar, color: 'bg-primary-50 text-primary-600 border-primary-100' },
     { label: 'Total Doctors', value: '240+', icon: Users, color: 'bg-electric-50 text-electric-600 border-electric-100' },
     { label: 'Medical Records', value: '12', icon: FileText, color: 'bg-accent-50 text-accent-600 border-accent-100' },
     { label: 'Messages', value: '5', icon: MessageSquare, color: 'bg-gold-50 text-gold-600 border-gold-100' },
@@ -103,7 +117,7 @@ export default function DashboardHome() {
               {greeting}, {firstName}!
             </h1>
             <p className="text-primary-100 text-base mb-8 max-w-md drop-shadow-sm">
-              You have <span className="text-white font-bold">{appointments.length} upcoming appointments</span>.
+              You have <span className="text-white font-bold">{activeAppointments.length} upcoming appointments</span>.
               Stay on top of your health today.
             </p>
             
@@ -187,11 +201,12 @@ export default function DashboardHome() {
         </div>
       </motion.div>
 
-      {/* ===== Live Queue Tracker (Only shows if appointment is today) ===== */}
-      {appointments.some(a => { const d = a.session?.date || a.date; return Boolean(d && new Date(d).setHours(0,0,0,0) === new Date().setHours(0,0,0,0) && a.session); }) && (
+      {/* ===== Live Queue Tracker (Only shows for an active appointment today) ===== */}
+      {activeTodayAppointment && (
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }}>
-          <LiveQueueTracker 
-            appointment={appointments.find(a => { const d = a.session?.date || a.date; return Boolean(d && new Date(d).setHours(0,0,0,0) === new Date().setHours(0,0,0,0) && a.session); })!} 
+          <LiveQueueTracker
+            appointment={activeTodayAppointment}
+            onStatusChange={refreshUpcomingAppointments}
           />
         </motion.div>
       )}
@@ -211,7 +226,7 @@ export default function DashboardHome() {
             </Link>
           </div>
           <div className="space-y-3">
-            {appointments.length === 0 ? (
+            {activeAppointments.length === 0 ? (
               <div className="premium-card p-10 text-center flex flex-col items-center">
                 <div className="w-16 h-16 bg-ink-50 rounded-2xl flex items-center justify-center mb-4">
                   <Calendar className="w-8 h-8 text-ink-400" />
@@ -222,7 +237,7 @@ export default function DashboardHome() {
                 </Link>
               </div>
             ) : (
-              appointments.map((appt) => (
+              activeAppointments.map((appt) => (
                 <motion.div
                   key={appt.id || appt._id}
                   initial={{ opacity: 0, x: -10 }}
@@ -347,6 +362,7 @@ export default function DashboardHome() {
         doctor={selectedDoctor}
         isOpen={!!selectedDoctor}
         onClose={() => setSelectedDoctor(null)}
+        onBooked={refreshUpcomingAppointments}
       />
     </div>
   )

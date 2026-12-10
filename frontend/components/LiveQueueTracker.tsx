@@ -8,43 +8,67 @@ import { VIDEO_CONSULTATION_ENABLED } from '@/lib/features';
 import { getSocket } from '@/lib/socket';
 import Link from 'next/link';
 
+const INACTIVE_QUEUE_STATUSES = new Set(['COMPLETED', 'NO_SHOW', 'CANCELLED', 'REJECTED']);
+
 interface LiveQueueTrackerProps {
   appointment: Appointment;
+  onStatusChange?: () => void;
 }
 
-export default function LiveQueueTracker({ appointment }: LiveQueueTrackerProps) {
+export default function LiveQueueTracker({ appointment, onStatusChange }: LiveQueueTrackerProps) {
   const [currentToken, setCurrentToken] = useState(appointment.session?.currentToken || 0);
+  const [appointmentStatus, setAppointmentStatus] = useState(appointment.status);
   const [lastUpdate, setLastUpdate] = useState<Date>(new Date());
-  
+
+  useEffect(() => {
+    setCurrentToken(appointment.session?.currentToken || 0);
+    setAppointmentStatus(appointment.status);
+  }, [appointment.id, appointment._id, appointment.status, appointment.session?.currentToken]);
+
   const myToken = appointment.tokenNumber;
-  const isMyTurn = currentToken === myToken;
+  const isInactive = INACTIVE_QUEUE_STATUSES.has(appointmentStatus);
+  const isMyTurn = !isInactive && (appointmentStatus === 'CALLED' || appointmentStatus === 'IN_CONSULTATION' || currentToken === myToken);
   const isDone = currentToken > myToken;
   const tokensAhead = Math.max(0, myToken - currentToken - 1);
   const estimatedWaitMins = tokensAhead * 10; // Simple estimation: 10 mins per patient
 
   useEffect(() => {
-    if (!appointment.session) return;
-    
+    if (!appointment.session || isInactive) return;
+
     const socket = getSocket();
     const sessionId = appointment.session.id;
-    
+    const apptId = appointment.id || appointment._id;
+
     socket.emit('join-session', sessionId);
-    
-    const handleQueueUpdate = (data: { sessionId: string; currentToken: number }) => {
+
+    const handleQueueUpdate = (data: {
+      sessionId: string;
+      currentToken: number;
+      appointmentId?: string;
+      tokenNumber?: number;
+      appointmentStatus?: string;
+    }) => {
       if (data.sessionId === sessionId) {
         setCurrentToken(data.currentToken);
         setLastUpdate(new Date());
+        if (
+          data.appointmentStatus &&
+          ((apptId && data.appointmentId === apptId) || data.tokenNumber === myToken)
+        ) {
+          setAppointmentStatus(data.appointmentStatus as Appointment['status']);
+          onStatusChange?.();
+        }
       }
     };
-    
+
     socket.on('queue-updated', handleQueueUpdate);
-    
+
     return () => {
       socket.off('queue-updated', handleQueueUpdate);
     };
-  }, [appointment.session]);
+  }, [appointment.session, appointment.id, appointment._id, myToken, isInactive, onStatusChange]);
 
-  if (!appointment.session) return null;
+  if (!appointment.session || isInactive) return null;
 
   return (
     <div className="premium-card overflow-hidden !p-0">

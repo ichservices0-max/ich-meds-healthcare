@@ -249,4 +249,52 @@ describe('Disabled Features (Video & Medical Reports) & Mandatory Patient Phone 
     expect(msgRes.status).toBe(200);
     expect(msgRes.body.messages[0].fileUrl).toBe('/uploads/chats/chat-1.png');
   });
+
+  it('Filters out COMPLETED, NO_SHOW, CANCELLED, and REJECTED appointments when status=upcoming', async () => {
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValueOnce({
+      id: 'pat_1',
+      registrationPaymentStatus: 'PAID',
+      isBlocked: false,
+      deletedAt: null,
+    });
+    (prisma.appointment.findMany as jest.Mock).mockResolvedValueOnce([
+      { id: 'appt_active', status: 'CALLED', tokenNumber: 2 },
+    ]);
+
+    const upcomingRes = await request(app)
+      .get('/api/appointments?status=upcoming')
+      .set('Authorization', `Bearer ${patientToken}`);
+
+    expect(upcomingRes.status).toBe(200);
+    expect(prisma.appointment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          patientId: 'pat_1',
+          status: { notIn: ['COMPLETED', 'NO_SHOW', 'CANCELLED', 'REJECTED'] },
+        },
+      })
+    );
+
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValueOnce({
+      id: 'pat_1',
+      registrationPaymentStatus: 'PAID',
+      isBlocked: false,
+      deletedAt: null,
+    });
+    (prisma.appointment.findMany as jest.Mock).mockResolvedValueOnce([
+      { id: 'appt_active', status: 'CALLED', tokenNumber: 2 },
+      { id: 'appt_done', status: 'COMPLETED', tokenNumber: 1 },
+    ]);
+
+    const allRes = await request(app)
+      .get('/api/appointments')
+      .set('Authorization', `Bearer ${patientToken}`);
+
+    expect(allRes.status).toBe(200);
+    expect(prisma.appointment.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { patientId: 'pat_1' },
+      })
+    );
+  });
 });

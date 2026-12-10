@@ -152,12 +152,22 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
 });
 
 // ─── GET /api/appointments ────────────────────────────────────────────────────
+const INACTIVE_APPOINTMENT_STATUSES = ['COMPLETED', 'NO_SHOW', 'CANCELLED', 'REJECTED'];
+
 router.get('/', async (req: Request, res: Response): Promise<void> => {
   try {
     const patientId = req.user!.id;
+    const rawStatus = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+
+    const where: any = { patientId };
+    if (rawStatus.toLowerCase() === 'upcoming') {
+      where.status = { notIn: INACTIVE_APPOINTMENT_STATUSES };
+    } else if (rawStatus && rawStatus.toLowerCase() !== 'all') {
+      where.status = rawStatus.toUpperCase();
+    }
 
     const appointments = await prisma.appointment.findMany({
-      where: { patientId },
+      where,
       include: {
         doctor: {
           select: {
