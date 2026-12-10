@@ -8,7 +8,7 @@ import {
   Clock, MapPin, Video, Plus, Stethoscope, Activity, Quote,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
-import { appointmentsApi, doctorsApi, notificationsApi } from '@/lib/api'
+import { appointmentsApi, authApi, doctorsApi, notificationsApi } from '@/lib/api'
 import { VIDEO_CONSULTATION_ENABLED, MEDICAL_REPORTS_ENABLED } from '@/lib/features'
 import type { Appointment, Doctor, Notification } from '@/lib/api'
 import DoctorCard from '@/components/DoctorCard'
@@ -32,50 +32,67 @@ function getGreeting() {
   return 'Good evening'
 }
 
-const MOCK_DOCTORS: Doctor[] = [
-  { _id: '1', name: 'Dr. Sarah Mitchell', specialty: 'Cardiologist', city: 'New York', rating: 4.9, reviewCount: 312, fee: 120, availableSlots: 5, isOnline: true, isVerified: true, experience: 12 },
-  { _id: '2', name: 'Dr. James Chen', specialty: 'Neurologist', city: 'San Francisco', rating: 4.8, reviewCount: 245, fee: 150, availableSlots: 3, isOnline: true, isVerified: true, experience: 15 },
-  { _id: '3', name: 'Dr. Priya Sharma', specialty: 'Dermatologist', city: 'Los Angeles', rating: 4.7, reviewCount: 189, fee: 90, availableSlots: 8, isOnline: false, isVerified: true, experience: 8 },
-]
-
 const MOCK_APPOINTMENTS: Appointment[] = [
   // Fallback mocks will fail typechecks without full structure, so we just start empty to avoid typescript errors, 
   // since real data is fetched immediately anyway.
 ]
 
-const MOCK_NOTIFICATIONS: Notification[] = [
-  { _id: 'n1', title: 'Appointment Reminder', message: 'Your appointment with Dr. Sarah Mitchell is tomorrow at 10:00 AM', type: 'appointment', isRead: false, createdAt: new Date(Date.now() - 3600000).toISOString() },
-  { _id: 'n2', title: 'New Message', message: 'Dr. James Chen sent you a message regarding your last visit', type: 'message', isRead: false, createdAt: new Date(Date.now() - 7200000).toISOString() },
-  { _id: 'n3', title: 'Lab Results Ready', message: 'Your blood test results are now available in Medical Records', type: 'reminder', isRead: true, createdAt: new Date(Date.now() - 86400000).toISOString() },
-]
-
 const INACTIVE_APPOINTMENT_STATUSES = new Set(['COMPLETED', 'NO_SHOW', 'CANCELLED', 'REJECTED'])
+
+interface PatientDashboardStats {
+  totalDoctors: number
+  messagesCount: number
+  medicalRecordsCount: number | null
+  medicalReportsEnabled: boolean
+}
 
 export default function DashboardHome() {
   const { patient } = useAuth()
-  const [appointments, setAppointments] = useState<Appointment[]>(MOCK_APPOINTMENTS)
-  const [doctors, setDoctors] = useState<Doctor[]>(MOCK_DOCTORS)
-  const [notifications, setNotifications] = useState<Notification[]>(MOCK_NOTIFICATIONS)
+  const [appointments, setAppointments] = useState<Appointment[]>([])
+  const [doctors, setDoctors] = useState<Doctor[]>([])
+  const [notifications, setNotifications] = useState<Notification[]>([])
+  const [dashboardStats, setDashboardStats] = useState<PatientDashboardStats | null>(null)
+  const [statsLoading, setStatsLoading] = useState(true)
+  const [statsError, setStatsError] = useState(false)
   const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null)
   const [isLoading, setIsLoading] = useState(false)
 
-  const refreshUpcomingAppointments = () => {
+  const refreshDashboardData = () => {
     appointmentsApi.getAll('upcoming')
       .then((res) => setAppointments(res.data.data || []))
       .catch(() => {})
+    authApi.getDashboardStats()
+      .then((res) => {
+        setDashboardStats(res.data)
+        setStatsError(false)
+      })
+      .catch(() => {
+        setStatsError(true)
+      })
   }
 
   useEffect(() => {
     setIsLoading(true)
+    setStatsLoading(true)
     Promise.allSettled([
       appointmentsApi.getAll('upcoming'),
       doctorsApi.getAll(),
       notificationsApi.getAll(),
-    ]).then(([apptResult, docResult, notifResult]) => {
-      if (apptResult.status === 'fulfilled') setAppointments(apptResult.value.data.data)
+      authApi.getDashboardStats(),
+    ]).then(([apptResult, docResult, notifResult, statsResult]) => {
+      if (apptResult.status === 'fulfilled') setAppointments(apptResult.value.data.data || [])
       if (docResult.status === 'fulfilled') setDoctors((docResult.value.data as any).doctors?.slice(0, 3) || [])
-      if (notifResult.status === 'fulfilled') setNotifications(notifResult.value.data.data.slice(0, 3))
-    }).finally(() => setIsLoading(false))
+      if (notifResult.status === 'fulfilled') setNotifications((notifResult.value.data.data || []).slice(0, 3))
+      if (statsResult.status === 'fulfilled') {
+        setDashboardStats(statsResult.value.data)
+        setStatsError(false)
+      } else {
+        setStatsError(true)
+      }
+    }).finally(() => {
+      setIsLoading(false)
+      setStatsLoading(false)
+    })
   }, [])
 
   const activeAppointments = appointments.filter((a) => !INACTIVE_APPOINTMENT_STATUSES.has(a.status))
@@ -84,11 +101,41 @@ export default function DashboardHome() {
     return Boolean(d && new Date(d).setHours(0, 0, 0, 0) === new Date().setHours(0, 0, 0, 0) && a.session)
   })
 
+  const showMedicalRecordsStat = MEDICAL_REPORTS_ENABLED && dashboardStats?.medicalReportsEnabled !== false
+
   const stats = [
-    { label: 'Upcoming Appointments', value: activeAppointments.length, icon: Calendar, color: 'bg-primary-50 text-primary-600 border-primary-100' },
-    { label: 'Total Doctors', value: '240+', icon: Users, color: 'bg-electric-50 text-electric-600 border-electric-100' },
-    { label: 'Medical Records', value: '12', icon: FileText, color: 'bg-accent-50 text-accent-600 border-accent-100' },
-    { label: 'Messages', value: '5', icon: MessageSquare, color: 'bg-gold-50 text-gold-600 border-gold-100' },
+    {
+      label: 'Upcoming Appointments',
+      value: isLoading ? '…' : activeAppointments.length,
+      sublabel: !isLoading && activeAppointments.length === 0 ? 'None scheduled' : undefined,
+      icon: Calendar,
+      color: 'bg-primary-50 text-primary-600 border-primary-100',
+    },
+    {
+      label: 'Total Doctors',
+      value: statsLoading ? '…' : statsError || !dashboardStats ? '--' : dashboardStats.totalDoctors,
+      sublabel: statsError ? 'Unavailable' : dashboardStats?.totalDoctors === 0 ? 'No active doctors' : undefined,
+      icon: Users,
+      color: 'bg-electric-50 text-electric-600 border-electric-100',
+    },
+    ...(showMedicalRecordsStat
+      ? [
+          {
+            label: 'Medical Records',
+            value: statsLoading ? '…' : statsError || dashboardStats?.medicalRecordsCount === null || dashboardStats?.medicalRecordsCount === undefined ? '--' : dashboardStats.medicalRecordsCount,
+            sublabel: statsError ? 'Unavailable' : dashboardStats?.medicalRecordsCount === 0 ? 'No records uploaded' : undefined,
+            icon: FileText,
+            color: 'bg-accent-50 text-accent-600 border-accent-100',
+          },
+        ]
+      : []),
+    {
+      label: 'Messages',
+      value: statsLoading ? '…' : statsError || !dashboardStats ? '--' : dashboardStats.messagesCount,
+      sublabel: statsError ? 'Unavailable' : dashboardStats?.messagesCount === 0 ? 'No messages yet' : undefined,
+      icon: MessageSquare,
+      color: 'bg-gold-50 text-gold-600 border-gold-100',
+    },
   ]
 
   const greeting = getGreeting()
@@ -147,9 +194,9 @@ export default function DashboardHome() {
         variants={container}
         initial="hidden"
         animate="show"
-        className="grid grid-cols-2 lg:grid-cols-4 gap-4"
+        className={`grid grid-cols-1 sm:grid-cols-2 ${showMedicalRecordsStat ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}
       >
-        {stats.map(({ label, value, icon: Icon, color }) => (
+        {stats.map(({ label, value, sublabel, icon: Icon, color }) => (
           <motion.div key={label} variants={item} className="premium-card p-5 flex items-center gap-4 hover:-translate-y-1 transition-transform">
             <div className={`w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 ${color}`}>
               <Icon className="w-6 h-6" />
@@ -157,6 +204,7 @@ export default function DashboardHome() {
             <div>
               <p className="text-2xl font-bold text-ink-700">{value}</p>
               <p className="text-xs font-medium text-ink-500 leading-snug">{label}</p>
+              {sublabel && <p className="text-[11px] text-ink-400 mt-0.5">{sublabel}</p>}
             </div>
           </motion.div>
         ))}
@@ -206,7 +254,7 @@ export default function DashboardHome() {
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }}>
           <LiveQueueTracker
             appointment={activeTodayAppointment}
-            onStatusChange={refreshUpcomingAppointments}
+            onStatusChange={refreshDashboardData}
           />
         </motion.div>
       )}
@@ -362,7 +410,7 @@ export default function DashboardHome() {
         doctor={selectedDoctor}
         isOpen={!!selectedDoctor}
         onClose={() => setSelectedDoctor(null)}
-        onBooked={refreshUpcomingAppointments}
+        onBooked={refreshDashboardData}
       />
     </div>
   )

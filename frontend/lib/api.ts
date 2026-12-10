@@ -96,6 +96,14 @@ export const authApi = {
   getProfile: () =>
     api.get<ApiResponse<Record<string, unknown>>>('/auth/me'),
 
+  getDashboardStats: () =>
+    api.get<{
+      totalDoctors: number;
+      messagesCount: number;
+      medicalRecordsCount: number | null;
+      medicalReportsEnabled: boolean;
+    }>('/auth/dashboard-stats'),
+
   updateProfile: (data: Record<string, unknown>) =>
     api.put<ApiResponse<Record<string, unknown>>>('/auth/profile', data),
 

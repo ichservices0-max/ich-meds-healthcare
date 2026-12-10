@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import prisma from '../lib/prisma';
 import { protectPatient } from '../middleware/auth';
 import { authIpLimiter, authAccountLimiter } from '../middleware/rateLimiter';
+import { isMedicalReportsEnabled } from '../config/features';
 
 const router = Router();
 
@@ -344,6 +345,44 @@ router.post('/change-password', protectPatient, async (req: Request, res: Respon
   } catch (error) {
     console.error('Change password error:', error);
     res.status(500).json({ error: 'Could not change password. Please try again.' });
+  }
+});
+
+// ─── GET /api/auth/dashboard-stats ────────────────────────────────────────────
+router.get('/dashboard-stats', protectPatient, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const patientId = req.user!.id;
+    const medicalReportsEnabled = isMedicalReportsEnabled();
+
+    const [totalDoctors, messagesCount, medicalRecordsCount] = await Promise.all([
+      prisma.doctor.count({
+        where: {
+          verificationStatus: { in: ['APPROVED', 'VERIFIED'] },
+          isBlocked: false,
+          deletedAt: null,
+        },
+      }),
+      prisma.message.count({
+        where: {
+          appointment: {
+            patientId,
+          },
+        },
+      }),
+      medicalReportsEnabled
+        ? prisma.medicalRecord.count({ where: { patientId } })
+        : Promise.resolve(null),
+    ]);
+
+    res.status(200).json({
+      totalDoctors,
+      messagesCount,
+      medicalRecordsCount,
+      medicalReportsEnabled,
+    });
+  } catch (error) {
+    console.error('Dashboard stats error:', error);
+    res.status(500).json({ error: 'Could not fetch dashboard statistics.' });
   }
 });
 

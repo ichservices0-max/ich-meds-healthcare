@@ -30,9 +30,11 @@ jest.mock('../lib/prisma', () => ({
   },
   medicalRecord: {
     findMany: jest.fn(),
+    count: jest.fn(),
   },
   message: {
     findMany: jest.fn(),
+    count: jest.fn(),
   },
   preCheck: {
     upsert: jest.fn(),
@@ -41,6 +43,7 @@ jest.mock('../lib/prisma', () => ({
 }));
 
 import prisma from '../lib/prisma';
+import authRoutes from '../routes/auth';
 import appointmentRoutes from '../routes/appointments';
 import recordRoutes from '../routes/records';
 import doctorPatientRoutes from '../routes/doctorPatients';
@@ -51,6 +54,7 @@ import { isMedicalReportsEnabled } from '../config/features';
 
 const app = express();
 app.use(express.json());
+app.use('/api/auth', authRoutes);
 app.use('/uploads', (_req, res, next) => {
   if (!isMedicalReportsEnabled()) {
     res.status(403).json({ error: 'Medical reports access is temporarily disabled.' });
@@ -296,5 +300,79 @@ describe('Disabled Features (Video & Medical Reports) & Mandatory Patient Phone 
         where: { patientId: 'pat_1' },
       })
     );
+  });
+
+  it('GET /api/auth/dashboard-stats returns real doctor & patient-scoped message counts, hides disabled records, and rejects unauthorized requests', async () => {
+    const unauthRes = await request(app).get('/api/auth/dashboard-stats');
+    expect(unauthRes.status).toBe(401);
+
+    const docRes = await request(app)
+      .get('/api/auth/dashboard-stats')
+      .set('Authorization', `Bearer ${doctorToken}`);
+    expect(docRes.status).toBe(403);
+
+    // Zero counts + disabled medical reports
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValueOnce({
+      id: 'pat_1',
+      registrationPaymentStatus: 'PAID',
+      isBlocked: false,
+      deletedAt: null,
+    });
+    (prisma.doctor.count as jest.Mock).mockResolvedValueOnce(0);
+    (prisma.message.count as jest.Mock).mockResolvedValueOnce(0);
+
+    const zeroRes = await request(app)
+      .get('/api/auth/dashboard-stats')
+      .set('Authorization', `Bearer ${patientToken}`);
+
+    expect(zeroRes.status).toBe(200);
+    expect(zeroRes.body).toEqual({
+      totalDoctors: 0,
+      messagesCount: 0,
+      medicalRecordsCount: null,
+      medicalReportsEnabled: false,
+    });
+    expect(prisma.doctor.count).toHaveBeenCalledWith({
+      where: {
+        verificationStatus: { in: ['APPROVED', 'VERIFIED'] },
+        isBlocked: false,
+        deletedAt: null,
+      },
+    });
+    expect(prisma.message.count).toHaveBeenCalledWith({
+      where: { appointment: { patientId: 'pat_1' } },
+    });
+    expect(prisma.medicalRecord.count).not.toHaveBeenCalled();
+
+    // Non-zero counts when medical reports enabled
+    process.env.ENABLE_MEDICAL_REPORTS = 'true';
+    try {
+      (prisma.patient.findUnique as jest.Mock).mockResolvedValueOnce({
+        id: 'pat_1',
+        registrationPaymentStatus: 'PAID',
+        isBlocked: false,
+        deletedAt: null,
+      });
+      (prisma.doctor.count as jest.Mock).mockResolvedValueOnce(5);
+      (prisma.message.count as jest.Mock).mockResolvedValueOnce(3);
+      (prisma.medicalRecord.count as jest.Mock).mockResolvedValueOnce(2);
+
+      const enabledRes = await request(app)
+        .get('/api/auth/dashboard-stats')
+        .set('Authorization', `Bearer ${patientToken}`);
+
+      expect(enabledRes.status).toBe(200);
+      expect(enabledRes.body).toEqual({
+        totalDoctors: 5,
+        messagesCount: 3,
+        medicalRecordsCount: 2,
+        medicalReportsEnabled: true,
+      });
+      expect(prisma.medicalRecord.count).toHaveBeenCalledWith({
+        where: { patientId: 'pat_1' },
+      });
+    } finally {
+      delete process.env.ENABLE_MEDICAL_REPORTS;
+    }
   });
 });
