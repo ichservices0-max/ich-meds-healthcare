@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import prisma from '../lib/prisma';
 import { authenticateAdmin } from '../middleware/auth';
+import { getSignedGcsReadUrl, signDoctorDocuments, signLocalUploadPath } from '../services/secureDocuments';
 
 const router = express.Router();
 
@@ -43,6 +44,7 @@ const SAFE_DOCTOR_SELECT = {
   deletedAt: true,
   createdAt: true,
   registrationNumber: true,
+  imageUrl: true,
   documents: true,
 };
 
@@ -188,10 +190,58 @@ router.get('/doctors', authenticateAdmin, async (req, res) => {
       },
     });
 
-    res.json({ data: doctors });
+    const signedDoctors = await Promise.all(
+      doctors.map(async (doc) => ({
+        ...doc,
+        imageUrl: signLocalUploadPath(doc.imageUrl) || doc.imageUrl,
+        documents: await signDoctorDocuments(doc.documents),
+      })),
+    );
+
+    res.json({ data: signedDoctors });
   } catch (error) {
     console.error('Fetch doctors error:', error);
     res.status(500).json({ error: 'Server error fetching doctors' });
+  }
+});
+
+// Get short-lived signed URL for a doctor's private verification document (Admin Protected)
+router.get('/doctors/:id/documents/:docKey', authenticateAdmin, async (req, res) => {
+  try {
+    const { id, docKey } = req.params;
+    const allowedKeys = new Set([
+      'medicalLicense',
+      'registrationCertificate',
+      'degreeCertificate',
+      'governmentId',
+    ]);
+    if (!allowedKeys.has(docKey)) {
+      return res.status(400).json({ error: 'Invalid document key' });
+    }
+
+    const doctor = await prisma.doctor.findUnique({
+      where: { id },
+      select: { id: true, documents: true },
+    });
+    if (!doctor) {
+      return res.status(404).json({ error: 'Doctor not found' });
+    }
+
+    const docs = doctor.documents as Record<string, unknown> | null;
+    const rawValue = docs?.[docKey];
+    if (typeof rawValue !== 'string' || !rawValue) {
+      return res.status(404).json({ error: 'Document not found' });
+    }
+
+    const signedUrl = await getSignedGcsReadUrl(rawValue, 300);
+    if (!signedUrl) {
+      return res.status(404).json({ error: 'Document storage URL unavailable' });
+    }
+
+    res.json({ url: signedUrl, expiresInSeconds: 300 });
+  } catch (error) {
+    console.error('Fetch doctor document signed URL error:', error);
+    res.status(500).json({ error: 'Server error retrieving document URL' });
   }
 });
 

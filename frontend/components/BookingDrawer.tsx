@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Calendar, Users, CheckCircle, Loader2, ChevronLeft, ChevronRight, Clock, Phone } from 'lucide-react'
 import type { Doctor, DoctorSession } from '@/lib/api'
-import api, { appointmentsApi, doctorsApi } from '@/lib/api'
+import api, { appointmentsApi, doctorsApi, resolveBackendMediaUrl } from '@/lib/api'
 import { VIDEO_CONSULTATION_ENABLED } from '@/lib/features'
 import PreCheckFormModal from '@/components/PreCheckFormModal'
 
@@ -120,7 +120,8 @@ export default function BookingDrawer({ doctor, isOpen, onClose, onBooked }: Boo
 
   if (!doctor) return null
 
-  const avatarUrl = doctor.profileImage || doctor.imageUrl || doctor.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(doctor.name)}&background=1E40AF&color=fff&size=128`
+  const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(doctor.name)}&background=1E40AF&color=fff&size=128`
+  const avatarUrl = resolveBackendMediaUrl(doctor.profileImage || doctor.imageUrl || doctor.avatar, fallbackAvatar)
 
   return (
     <>
@@ -160,7 +161,15 @@ export default function BookingDrawer({ doctor, isOpen, onClose, onBooked }: Boo
 
               {/* Doctor info */}
               <div className="flex items-center gap-3 py-4 border-b border-white/5">
-                <img src={avatarUrl} alt={doctor.name} className="w-12 h-12 rounded-xl border border-primary-500/30" />
+                <img
+                  src={avatarUrl}
+                  alt={doctor.name}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null
+                    e.currentTarget.src = fallbackAvatar
+                  }}
+                  className="w-12 h-12 rounded-xl border border-primary-500/30"
+                />
                 <div>
                   <p className="font-semibold text-white">{doctor.name}</p>
                   <p className="text-sm text-primary-400">{doctor.specialty}</p>

@@ -1,10 +1,11 @@
 import { Router, Request, Response } from 'express';
 import prisma from '../lib/prisma';
 import { doctorPresence } from '../services/doctorPresence';
+import { signLocalUploadPath } from '../services/secureDocuments';
 
 const router = Router();
 
-async function attachPresenceAndAvailability<T extends { id: string }>(doctors: T[]) {
+async function attachPresenceAndAvailability<T extends { id: string; imageUrl?: string | null }>(doctors: T[]) {
   if (doctors.length === 0) return [];
 
   const now = new Date();
@@ -21,7 +22,11 @@ async function attachPresenceAndAvailability<T extends { id: string }>(doctors: 
         },
         include: {
           _count: {
-            select: { appointments: true },
+            select: {
+              appointments: {
+                where: { status: { notIn: ['CANCELLED', 'REJECTED'] } },
+              },
+            },
           },
         },
         orderBy: { date: 'asc' },
@@ -67,6 +72,7 @@ async function attachPresenceAndAvailability<T extends { id: string }>(doctors: 
 
     return {
       ...doc,
+      imageUrl: signLocalUploadPath(doc.imageUrl) || (doc.imageUrl ?? null),
       isOnline: doctorPresence.isDoctorOnline(doc.id),
       availableSlots: futureAvailableSlots,
       todayAvailableSlots,

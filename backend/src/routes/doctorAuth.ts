@@ -1,21 +1,65 @@
-import express from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import multer from 'multer';
+import multer, { FileFilterCallback } from 'multer';
 import path from 'path';
+import fs from 'fs';
 import prisma from '../lib/prisma';
 import { authenticateDoctor } from '../middleware/auth';
-import { bucket } from '../lib/firebase';
 import { v4 as uuidv4 } from 'uuid';
 import { authIpLimiter, authAccountLimiter } from '../middleware/rateLimiter';
 import { doctorPresence, syncDoctorOnlineDb } from '../services/doctorPresence';
 import { getIO } from '../socket';
+import { signDoctorDocuments, signLocalUploadPath } from '../services/secureDocuments';
 
 const router = express.Router();
 
-// Setup Multer for memory storage (for Firebase upload)
+const ALLOWED_PROFILE_MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+};
+
+const ALLOWED_PROFILE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+const getProfilesUploadDir = (): string => {
+  if (process.env.UPLOADS_DIR) {
+    return path.join(path.resolve(process.env.UPLOADS_DIR), 'profiles');
+  }
+  return process.env.VERCEL
+    ? path.join('/tmp', 'uploads', 'profiles')
+    : path.resolve(__dirname, '../../uploads/profiles');
+};
+
 const storage = multer.memoryStorage();
-const upload = multer({ storage });
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+  fileFilter: (_req: Request, file: Express.Multer.File, cb: FileFilterCallback) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ALLOWED_PROFILE_MIME_TO_EXT[file.mimetype] || !ALLOWED_PROFILE_EXTENSIONS.has(ext)) {
+      cb(new Error('Only JPG, JPEG, PNG, and WEBP profile images are allowed.'));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+const uploadProfileImageMiddleware = (req: Request, res: Response, next: NextFunction) => {
+  upload.fields([{ name: 'profileImage', maxCount: 1 }])(req, res, (err: any) => {
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({ error: 'Profile image exceeds the 5 MB size limit.' });
+      }
+      return res.status(400).json({ error: err.message });
+    }
+    if (err) {
+      return res.status(415).json({ error: err.message || 'Invalid profile image upload.' });
+    }
+    next();
+  });
+};
 
 // Helper to generate JWT
 const generateToken = (id: string, role: string) => {
@@ -28,43 +72,26 @@ const generateToken = (id: string, role: string) => {
   });
 };
 
-const uploadToFirebase = async (file: Express.Multer.File, folder: string): Promise<string | null> => {
-  if (!file) return null;
-  try {
-    if (!bucket) {
-      return `https://ui-avatars.com/api/?name=${encodeURIComponent(file.originalname)}&background=random`;
-    }
-    const fileName = `${folder}/${uuidv4()}${path.extname(file.originalname)}`;
-    const fileUpload = bucket.file(fileName);
-    
-    await fileUpload.save(file.buffer, {
-      metadata: { contentType: file.mimetype },
-    });
-    
-    try {
-      await fileUpload.makePublic();
-    } catch (e) {
-      console.warn('Could not make file public (might be uniform bucket-level access):', e);
-    }
-    return `https://storage.googleapis.com/${bucket.name}/${fileName}`;
-  } catch (error) {
-    console.error('Firebase upload failed:', error);
-    // Return a mock URL so registration does not crash during local testing
-    return `https://via.placeholder.com/150?text=${encodeURIComponent(file.originalname)}`;
+const saveProfileImageLocally = async (file: Express.Multer.File): Promise<string> => {
+  const extFromMime = ALLOWED_PROFILE_MIME_TO_EXT[file.mimetype] || '.jpg';
+  const rawExt = path.extname(file.originalname || '').toLowerCase();
+  const safeExt = ALLOWED_PROFILE_EXTENSIONS.has(rawExt) ? rawExt : extFromMime;
+  const filename = `${uuidv4()}${safeExt}`;
+  const profilesDir = getProfilesUploadDir();
+  await fs.promises.mkdir(profilesDir, { recursive: true });
+  const targetPath = path.resolve(profilesDir, filename);
+  if (!targetPath.startsWith(profilesDir + path.sep)) {
+    throw new Error('Invalid profile image storage path.');
   }
+  await fs.promises.writeFile(targetPath, file.buffer);
+  return `/uploads/profiles/${filename}`;
 };
 
 // @route   POST /api/doctor/auth/register
-// @desc    Register a new doctor with document uploads
+// @desc    Register a new doctor for manual admin review (no verification document uploads required)
 router.post(
   '/register',
-  upload.fields([
-    { name: 'profileImage', maxCount: 1 },
-    { name: 'medicalLicense', maxCount: 1 },
-    { name: 'registrationCertificate', maxCount: 1 },
-    { name: 'degreeCertificate', maxCount: 1 },
-    { name: 'governmentId', maxCount: 1 },
-  ]),
+  uploadProfileImageMiddleware,
   authIpLimiter,
   authAccountLimiter,
   async (req, res) => {
@@ -98,17 +125,11 @@ router.post(
       // Hash password
       const passwordHash = await bcrypt.hash(password, 12);
 
-      // Extract uploaded files and upload to Firebase
-      const files = req.files as { [fieldname: string]: Express.Multer.File[] };
-      
-      const imageUrl = files.profileImage?.[0] ? await uploadToFirebase(files.profileImage[0], 'doctors/profiles') : null;
-      
-      const documents = {
-        medicalLicense: files.medicalLicense?.[0] ? await uploadToFirebase(files.medicalLicense[0], 'doctors/documents') : null,
-        registrationCertificate: files.registrationCertificate?.[0] ? await uploadToFirebase(files.registrationCertificate[0], 'doctors/documents') : null,
-        degreeCertificate: files.degreeCertificate?.[0] ? await uploadToFirebase(files.degreeCertificate[0], 'doctors/documents') : null,
-        governmentId: files.governmentId?.[0] ? await uploadToFirebase(files.governmentId[0], 'doctors/documents') : null,
-      };
+      // Extract optional profile image and save to local Railway persistent volume (/app/backend/uploads/profiles)
+      const files = (req.files || {}) as { [fieldname: string]: Express.Multer.File[] };
+      const imageUrl = files.profileImage?.[0]
+        ? await saveProfileImageLocally(files.profileImage[0])
+        : null;
 
       // Create doctor
       const doctor = await prisma.doctor.create({
@@ -120,7 +141,6 @@ router.post(
           lng: isNaN(parseFloat(lng)) ? 0 : parseFloat(lng),
           fee: isNaN(parseFloat(fee)) ? 0 : parseFloat(fee),
           imageUrl,
-          documents,
           verificationStatus: 'PENDING',
           membershipStatus: 'ACTIVE',
         },
@@ -128,10 +148,18 @@ router.post(
 
       const token = generateToken(doctor.id, 'doctor');
 
-      // Do not return password hash
+      // Do not return password hash or raw private storage keys
       const { passwordHash: _, ...doctorData } = doctor;
+      const signedDocs = await signDoctorDocuments(doctor.documents);
 
-      res.status(201).json({ token, doctor: doctorData });
+      res.status(201).json({
+        token,
+        doctor: {
+          ...doctorData,
+          imageUrl: signLocalUploadPath(doctor.imageUrl) || doctor.imageUrl,
+          documents: signedDocs,
+        },
+      });
     } catch (error: any) {
       console.error('Doctor Registration Error:', error);
       res.status(500).json({ error: 'Server error during registration' });

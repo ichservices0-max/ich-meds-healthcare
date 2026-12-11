@@ -1,7 +1,9 @@
 import { Router, Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import prisma from '../lib/prisma';
 import { protectPatient } from '../middleware/auth';
-import { isVideoConsultationEnabled } from '../config/features';
+import { isChatEnabled, isVideoConsultationEnabled } from '../config/features';
+import { signLocalUploadPath } from '../services/secureDocuments';
 
 const router = Router();
 
@@ -64,29 +66,6 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       }
     }
 
-    // Validate session exists
-    const session = await prisma.doctorSession.findUnique({
-      where: { id: sessionId },
-      include: {
-        _count: { select: { appointments: true } }
-      }
-    });
-    
-    if (!session) {
-      res.status(404).json({ error: 'Session not found.' });
-      return;
-    }
-    
-    if (session.doctorId !== doctorId) {
-      res.status(400).json({ error: 'Session does not belong to the specified doctor.' });
-      return;
-    }
-
-    if (session._count.appointments >= session.maxTokens) {
-      res.status(409).json({ error: 'This session is fully booked (no tokens left).' });
-      return;
-    }
-
     // Validate doctor exists and is active
     const doctor = await prisma.doctor.findUnique({ where: { id: doctorId } });
     if (!doctor || doctor.deletedAt) {
@@ -98,51 +77,122 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Assign next available token number
-    const tokenNumber = session._count.appointments + 1;
+    const CANCELLED_OR_REJECTED = new Set(['CANCELLED', 'REJECTED']);
+    const MAX_BOOKING_RETRIES = 3;
 
-    // Atomic: update phone if changed + create appointment + create notification
-    const appointment = await prisma.$transaction(async (tx) => {
-      if (phoneChanged) {
-        await tx.patient.update({
-          where: { id: patientId },
-          data: { phone: phoneCheck.normalized },
-        });
+    class BookingValidationError extends Error {
+      status: number;
+      constructor(status: number, message: string) {
+        super(message);
+        this.status = status;
       }
+    }
 
-      const created = await tx.appointment.create({
-        data: {
-          patientId,
-          doctorId,
-          sessionId,
-          tokenNumber,
-          notes: notes ?? null,
-          status: type === 'video' ? 'PENDING' : 'WAITING',
-          type: type || 'in-person',
-        },
-        include: {
-          patient: {
-            select: { id: true, name: true, phone: true },
+    let appointment: any;
+    for (let attempt = 1; attempt <= MAX_BOOKING_RETRIES; attempt++) {
+      try {
+        appointment = await prisma.$transaction(
+          async (tx) => {
+            // Lock session row in PostgreSQL to serialize concurrent token allocation
+            if (typeof (tx as any).$executeRaw === 'function') {
+              await (tx as any).$executeRaw`SELECT id FROM "doctor_sessions" WHERE id = ${sessionId} FOR UPDATE`;
+            }
+
+            const session = await tx.doctorSession.findUnique({
+              where: { id: sessionId },
+              include: {
+                appointments: {
+                  select: { tokenNumber: true, status: true },
+                },
+                _count: { select: { appointments: true } },
+              },
+            });
+
+            if (!session) {
+              throw new BookingValidationError(404, 'Session not found.');
+            }
+
+            if (session.doctorId !== doctorId) {
+              throw new BookingValidationError(400, 'Session does not belong to the specified doctor.');
+            }
+
+            const sessionAppts = Array.isArray((session as any).appointments)
+              ? ((session as any).appointments as Array<{ tokenNumber: number; status: string }>)
+              : null;
+
+            const activeCount = sessionAppts
+              ? sessionAppts.filter((a) => !CANCELLED_OR_REJECTED.has(a.status)).length
+              : ((session as any)._count?.appointments ?? 0);
+
+            if (activeCount >= session.maxTokens) {
+              throw new BookingValidationError(409, 'This session is fully booked (no tokens left).');
+            }
+
+            // Never reuse historical token numbers (including cancelled/rejected/completed)
+            const maxExistingToken = sessionAppts
+              ? sessionAppts.reduce((max, a) => Math.max(max, a.tokenNumber || 0), 0)
+              : ((session as any)._count?.appointments ?? 0);
+            const tokenNumber = maxExistingToken + 1;
+
+            if (phoneChanged) {
+              await tx.patient.update({
+                where: { id: patientId },
+                data: { phone: phoneCheck.normalized },
+              });
+            }
+
+            const created = await tx.appointment.create({
+              data: {
+                patientId,
+                doctorId,
+                sessionId,
+                tokenNumber,
+                notes: notes ?? null,
+                status: type === 'video' ? 'PENDING' : 'WAITING',
+                type: type || 'in-person',
+              },
+              include: {
+                patient: {
+                  select: { id: true, name: true, phone: true },
+                },
+                doctor: {
+                  select: { id: true, name: true, specialty: true, imageUrl: true },
+                },
+                session: true,
+              },
+            });
+
+            await tx.notification.create({
+              data: {
+                patientId,
+                title: 'Appointment Booked',
+                body: `Your appointment with Dr. ${doctor.name} has been booked successfully.`,
+                type: 'APPOINTMENT',
+                isRead: false,
+              },
+            });
+
+            return created;
           },
-          doctor: {
-            select: { id: true, name: true, specialty: true, imageUrl: true },
-          },
-          session: true,
-        },
-      });
-
-      await tx.notification.create({
-        data: {
-          patientId,
-          title: 'Appointment Booked',
-          body: `Your appointment with Dr. ${doctor.name} has been booked successfully.`,
-          type: 'APPOINTMENT',
-          isRead: false,
-        },
-      });
-
-      return created;
-    });
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        );
+        break;
+      } catch (txErr: any) {
+        if (txErr instanceof BookingValidationError) {
+          res.status(txErr.status).json({ error: txErr.message });
+          return;
+        }
+        const isRetryableConflict = txErr?.code === 'P2034' || txErr?.code === 'P2002';
+        if (isRetryableConflict && attempt < MAX_BOOKING_RETRIES) {
+          continue;
+        }
+        if (isRetryableConflict) {
+          res.status(409).json({ error: 'Concurrent booking conflict. Please try again.' });
+          return;
+        }
+        throw txErr;
+      }
+    }
 
     res.status(201).json({ success: true, data: appointment });
   } catch (error) {
@@ -184,7 +234,17 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
       orderBy: { createdAt: 'desc' },
     });
 
-    res.status(200).json({ success: true, data: appointments });
+    const signedAppointments = appointments.map((appt) => ({
+      ...appt,
+      prescriptions: appt.prescriptions
+        ? {
+            ...appt.prescriptions,
+            imageUrl: signLocalUploadPath(appt.prescriptions.imageUrl),
+          }
+        : appt.prescriptions,
+    }));
+
+    res.status(200).json({ success: true, data: signedAppointments });
   } catch (error) {
     console.error('Get appointments error:', error);
     res.status(500).json({ error: 'Could not fetch appointments.' });
@@ -220,9 +280,13 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
         },
         session: true,
         prescriptions: true,
-        messages: {
-          orderBy: { createdAt: 'asc' },
-        },
+        ...(isChatEnabled()
+          ? {
+              messages: {
+                orderBy: { createdAt: 'asc' },
+              },
+            }
+          : {}),
       },
     });
 
@@ -231,7 +295,17 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    res.status(200).json({ success: true, data: appointment });
+    const signedAppointment = {
+      ...appointment,
+      prescriptions: appointment.prescriptions
+        ? {
+            ...appointment.prescriptions,
+            imageUrl: signLocalUploadPath(appointment.prescriptions.imageUrl),
+          }
+        : appointment.prescriptions,
+    };
+
+    res.status(200).json({ success: true, data: signedAppointment });
   } catch (error) {
     console.error('Get appointment error:', error);
     res.status(500).json({ error: 'Could not fetch appointment.' });

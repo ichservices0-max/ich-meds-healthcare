@@ -5,6 +5,7 @@ import fs from 'fs';
 import prisma from '../lib/prisma';
 import { protectPatient } from '../middleware/auth';
 import { isMedicalReportsEnabled } from '../config/features';
+import { signLocalUploadPath } from '../services/secureDocuments';
 
 const router = Router();
 
@@ -96,7 +97,13 @@ router.post(
         },
       });
 
-      res.status(201).json({ success: true, data: record });
+      res.status(201).json({
+        success: true,
+        data: {
+          ...record,
+          fileUrl: signLocalUploadPath(record.fileUrl) || record.fileUrl,
+        },
+      });
     } catch (error: unknown) {
       // Handle multer errors (file size, file type)
       if (error instanceof multer.MulterError) {
@@ -127,7 +134,12 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
       orderBy: { createdAt: 'desc' },
     });
 
-    res.status(200).json({ success: true, data: records });
+    const signedRecords = records.map((r) => ({
+      ...r,
+      fileUrl: signLocalUploadPath(r.fileUrl) || r.fileUrl,
+    }));
+
+    res.status(200).json({ success: true, data: signedRecords });
   } catch (error) {
     console.error('Get records error:', error);
     res.status(500).json({ error: 'Could not fetch medical records.' });

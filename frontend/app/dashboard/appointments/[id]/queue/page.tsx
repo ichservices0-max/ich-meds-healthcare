@@ -9,6 +9,7 @@ import axios from 'axios'
 import { getSocket } from '@/lib/socket'
 import ChatBox from '@/components/ChatBox'
 import { useAuth } from '@/contexts/AuthContext'
+import { CHAT_ENABLED } from '@/lib/features'
 
 export default function LiveQueueTracker() {
   const { id } = useParams()
@@ -359,7 +360,7 @@ export default function LiveQueueTracker() {
       </div>
 
       {/* Real-time Chat Section */}
-      {patient && (
+      {CHAT_ENABLED && patient && (
         <div className="mt-8 h-[500px]">
           <ChatBox 
             appointmentId={id as string} 

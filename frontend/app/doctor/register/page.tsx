@@ -32,10 +32,6 @@ export default function DoctorRegister() {
   
   const [files, setFiles] = useState<{ [key: string]: File | null }>({
     profileImage: null,
-    medicalLicense: null,
-    registrationCertificate: null,
-    degreeCertificate: null,
-    governmentId: null,
   });
 
   const [error, setError] = useState('');
@@ -61,17 +57,9 @@ export default function DoctorRegister() {
         setError('Please fill in all personal details.');
         return;
       }
-      if (!files.profileImage) {
-        setError('Please upload a profile picture.');
-        return;
-      }
     }
     if (step === 2 && (!formData.registrationNumber || !formData.specialty || !formData.qualification)) {
       setError('Please fill in all professional details.');
-      return;
-    }
-    if (step === 3 && (!formData.clinicAddress || !formData.city || !formData.state || !formData.country)) {
-      setError('Please fill in all clinic and location details.');
       return;
     }
     setStep(s => s + 1);
@@ -81,7 +69,12 @@ export default function DoctorRegister() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (step !== 4) return;
+    if (step !== 3) return;
+
+    if (!formData.clinicAddress || !formData.city || !formData.state || !formData.country) {
+      setError('Please fill in all clinic and location details.');
+      return;
+    }
 
     if (!agreed) {
       setError('You must agree to the Terms of Service and Privacy Policy before submitting your application.');
@@ -138,7 +131,7 @@ export default function DoctorRegister() {
                   Upload Photo
                   <input type="file" name="profileImage" className="hidden" onChange={handleFileChange} accept=".jpg,.jpeg,.png" />
                 </label>
-                <p className="text-[12px] text-ink-400 font-medium">Clear frontal face photo required.</p>
+                <p className="text-[12px] text-ink-400 font-medium">Optional profile photo.</p>
               </div>
             </div>
 
@@ -225,54 +218,26 @@ export default function DoctorRegister() {
                 <label className="block text-[13px] font-semibold text-ink-500 mb-1.5 uppercase tracking-wider">Consultation Fee (₹)</label>
                 <input type="number" name="fee" required className="premium-input" value={formData.fee} onChange={handleInputChange} placeholder="500" />
               </div>
-            </div>
-          </motion.div>
-        );
-      case 4:
-        return (
-          <motion.div initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: 0.3 }}>
-            <h2 className="text-xl font-bold text-ink-700 mb-2">Document Verification</h2>
-            <p className="text-[14px] text-ink-400 mb-6">Upload these documents for verification. Max 5MB per file.</p>
-            <div className="space-y-4">
-              {[
-                { name: 'medicalLicense', label: 'Medical License' },
-                { name: 'registrationCertificate', label: 'Registration Certificate' },
-                { name: 'degreeCertificate', label: 'Degree Certificate' },
-                { name: 'governmentId', label: 'Government ID (Passport / Driving License)' },
-              ].map(doc => (
-                <div key={doc.name} className="premium-card p-4 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center ${files[doc.name] ? 'bg-emerald-50 text-emerald-600' : 'bg-surface-100 text-ink-300'}`}>
-                      {files[doc.name] ? (
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M20 6L9 17l-5-5"/></svg>
-                      ) : (
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
-                      )}
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-[14px] text-ink-700">{doc.label}</h3>
-                      <p className="text-[12px] text-ink-400 font-medium">{files[doc.name]?.name || 'No file selected'}</p>
-                    </div>
-                  </div>
-                  <label className="cursor-pointer btn-secondary px-4 py-2 text-[13px]">
-                    {files[doc.name] ? 'Change' : 'Upload'}
-                    <input type="file" name={doc.name} className="hidden" onChange={handleFileChange} accept=".pdf,.jpg,.jpeg,.png" />
-                  </label>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex items-start mt-6 pt-4 border-t border-surface-200">
-              <input
-                id="doctor-terms"
-                type="checkbox"
-                checked={agreed}
-                onChange={(e) => setAgreed(e.target.checked)}
-                className="w-4 h-4 mt-0.5 border-surface-300 rounded text-primary focus:ring-primary cursor-pointer shrink-0"
-              />
-              <label htmlFor="doctor-terms" className="ml-2 text-[13.5px] text-ink-500 leading-relaxed select-none cursor-pointer">
-                I agree to the <span className="text-primary-600 font-medium hover:underline">Terms of Service</span> and <span className="text-primary-600 font-medium hover:underline">Privacy Policy</span>, and I explicitly consent to the secure collection, processing, and storage of my professional credentials and identity documents for verification purposes.
-              </label>
+              <div className="flex items-start mt-6 pt-4 border-t border-surface-200">
+                <input
+                  id="doctor-terms"
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={(e) => setAgreed(e.target.checked)}
+                  className="w-4 h-4 mt-0.5 border-surface-300 rounded text-primary focus:ring-primary cursor-pointer shrink-0"
+                />
+                <label htmlFor="doctor-terms" className="ml-2 text-[13.5px] text-ink-500 leading-relaxed select-none cursor-pointer">
+                  I agree to the{' '}
+                  <Link href="/terms" target="_blank" rel="noopener noreferrer" className="text-primary-600 font-medium hover:underline">
+                    Terms of Service
+                  </Link>{' '}
+                  and{' '}
+                  <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="text-primary-600 font-medium hover:underline">
+                    Privacy Policy
+                  </Link>
+                  , and I confirm that the professional and registration details provided are accurate for manual verification.
+                </label>
+              </div>
             </div>
           </motion.div>
         );
@@ -300,7 +265,7 @@ export default function DoctorRegister() {
             
             <div className="flex items-center mt-8 relative">
               <div className="absolute left-0 top-1/2 -translate-y-1/2 w-full h-1 bg-surface-200 rounded-full z-0" />
-              {[1, 2, 3, 4].map((i) => {
+              {[1, 2, 3].map((i) => {
                 const isActive = step === i;
                 const isCompleted = step > i;
                 return (
@@ -317,7 +282,7 @@ export default function DoctorRegister() {
             </div>
             
             {/* Progress Bar overlay for completed sections */}
-            <div className="absolute top-[8.2rem] left-[12.5%] h-1 bg-gradient-to-r from-primary to-electric rounded-full transition-all duration-500 z-0" style={{ width: `${(step - 1) * 25}%` }} />
+            <div className="absolute top-[8.2rem] left-[16.67%] h-1 bg-gradient-to-r from-primary to-electric rounded-full transition-all duration-500 z-0" style={{ width: `${(step - 1) * 33.33}%` }} />
           </div>
 
           {error && (
@@ -344,7 +309,7 @@ export default function DoctorRegister() {
                 Back
               </button>
 
-              {step < 4 ? (
+              {step < 3 ? (
                 <button
                   type="button"
                   onClick={nextStep}

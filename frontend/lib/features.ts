@@ -7,3 +7,6 @@ export const VIDEO_CONSULTATION_ENABLED =
 
 export const MEDICAL_REPORTS_ENABLED =
   process.env.NEXT_PUBLIC_ENABLE_MEDICAL_REPORTS === 'true';
+
+export const CHAT_ENABLED =
+  process.env.NEXT_PUBLIC_ENABLE_CHAT === 'true';

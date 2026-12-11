@@ -9,7 +9,7 @@ import axios from 'axios'
 import { getSocket } from '@/lib/socket'
 import ChatBox from '@/components/ChatBox'
 import { useAuth } from '@/contexts/AuthContext'
-import { VIDEO_CONSULTATION_ENABLED } from '@/lib/features'
+import { CHAT_ENABLED, VIDEO_CONSULTATION_ENABLED } from '@/lib/features'
 
 function QueueTrackerContent() {
   const params = useParams()
@@ -361,7 +361,7 @@ function QueueTrackerContent() {
       </div>
 
       {/* Real-time Chat Section */}
-      {patient && id && (
+      {CHAT_ENABLED && patient && id && (
         <div className="mt-8 h-[500px]">
           <ChatBox 
             appointmentId={id} 

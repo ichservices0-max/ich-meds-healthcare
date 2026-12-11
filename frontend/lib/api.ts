@@ -5,6 +5,16 @@ const rawApiUrl = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/+$/, '')
 const resolvedBaseUrl = rawApiUrl
   ? (rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`)
   : '/api'
+const mediaOrigin = rawApiUrl.replace(/\/api$/, '') || 'https://api.ichmeds.in'
+
+export function resolveBackendMediaUrl(rawUrl?: string | null, fallback = ''): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return fallback
+  if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://') || rawUrl.startsWith('data:')) {
+    return rawUrl
+  }
+  const normalizedPath = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`
+  return `${mediaOrigin}${normalizedPath}`
+}
 
 const api = axios.create({
   baseURL: resolvedBaseUrl,
@@ -109,6 +119,9 @@ export const authApi = {
 
   changePassword: (currentPassword: string, newPassword: string) =>
     api.post<ApiResponse<{ message: string }>>('/auth/change-password', { currentPassword, newPassword }),
+
+  requestAccountDeletion: (reason?: string) =>
+    api.post<{ success: boolean; status: string; message: string }>('/auth/deletion-request', { reason }),
 }
 
 // Doctor endpoints

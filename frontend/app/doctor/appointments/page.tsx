@@ -9,7 +9,7 @@ import PatientFilesModal from '@/components/PatientFilesModal';
 import ChatModal from '@/components/ChatModal';
 import PreCheckViewModal from '@/components/PreCheckViewModal';
 import { FiMessageSquare, FiClipboard, FiPhone } from 'react-icons/fi';
-import { MEDICAL_REPORTS_ENABLED } from '@/lib/features';
+import { CHAT_ENABLED, MEDICAL_REPORTS_ENABLED } from '@/lib/features';
 
 export default function DoctorAppointments() {
   const { doctor, loading } = useDoctorAuth();
@@ -142,15 +142,17 @@ export default function DoctorAppointments() {
                         >
                           <FiClipboard /> <span>Pre-Check</span>
                         </button>
-                        <button
-                          onClick={() => {
-                            setSelectedChat({ id: apt.id, patientName: apt.patient?.name || 'Patient' });
-                            setIsChatModalOpen(true);
-                          }}
-                          className="flex items-center space-x-1 bg-indigo-50 text-indigo-600 px-3 py-1.5 rounded-lg font-bold hover:bg-indigo-100 transition-colors"
-                        >
-                          <FiMessageSquare /> <span>Chat</span>
-                        </button>
+                        {CHAT_ENABLED && (
+                          <button
+                            onClick={() => {
+                              setSelectedChat({ id: apt.id, patientName: apt.patient?.name || 'Patient' });
+                              setIsChatModalOpen(true);
+                            }}
+                            className="flex items-center space-x-1 bg-indigo-50 text-indigo-600 px-3 py-1.5 rounded-lg font-bold hover:bg-indigo-100 transition-colors"
+                          >
+                            <FiMessageSquare /> <span>Chat</span>
+                          </button>
+                        )}
                         <button
                           onClick={() => updateStatus(apt.id, 'CANCELLED')}
                           className="flex items-center space-x-1 bg-rose-50 text-rose-600 px-3 py-1.5 rounded-lg font-bold hover:bg-rose-100 transition-colors"
@@ -177,15 +179,17 @@ export default function DoctorAppointments() {
                         >
                           <FiClipboard /> <span>Pre-Check</span>
                         </button>
-                        <button
-                          onClick={() => {
-                            setSelectedChat({ id: apt.id, patientName: apt.patient?.name || 'Patient' });
-                            setIsChatModalOpen(true);
-                          }}
-                          className="flex items-center space-x-1 bg-blue-50 text-blue-600 px-3 py-1.5 rounded-lg font-bold hover:bg-blue-100 transition-colors"
-                        >
-                          <FiMessageSquare /> <span>Chat</span>
-                        </button>
+                        {CHAT_ENABLED && (
+                          <button
+                            onClick={() => {
+                              setSelectedChat({ id: apt.id, patientName: apt.patient?.name || 'Patient' });
+                              setIsChatModalOpen(true);
+                            }}
+                            className="flex items-center space-x-1 bg-blue-50 text-blue-600 px-3 py-1.5 rounded-lg font-bold hover:bg-blue-100 transition-colors"
+                          >
+                            <FiMessageSquare /> <span>Chat</span>
+                          </button>
+                        )}
                         <button
                           onClick={() => {
                             setSelectedAppt({ id: apt.id, patientName: apt.patient.name });
@@ -269,7 +273,7 @@ export default function DoctorAppointments() {
           patientName={selectedPatientFiles.name}
         />
       )}
-      {selectedChat && doctor && (
+      {CHAT_ENABLED && selectedChat && doctor && (
         <ChatModal 
           isOpen={isChatModalOpen}
           onClose={() => {

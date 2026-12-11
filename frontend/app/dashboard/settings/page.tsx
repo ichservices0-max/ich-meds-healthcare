@@ -7,6 +7,8 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { authApi } from '@/lib/api'
+import { CHAT_ENABLED } from '@/lib/features'
+import Link from 'next/link'
 
 type Tab = 'profile' | 'security' | 'notifications'
 
@@ -54,6 +56,9 @@ export default function SettingsPage() {
   const [passwordSaving, setPasswordSaving] = useState(false)
   const [passwordError, setPasswordError] = useState('')
   const [passwordSaved, setPasswordSaved] = useState(false)
+  const [deletionSubmitting, setDeletionSubmitting] = useState(false)
+  const [deletionStatus, setDeletionStatus] = useState<string | null>(null)
+  const [deletionError, setDeletionError] = useState('')
 
   // Notification preferences
   const [notifPrefs, setNotifPrefs] = useState({
@@ -270,6 +275,49 @@ export default function SettingsPage() {
                   ))}
                 </div>
               </div>
+
+              {/* Account Deletion Request */}
+              <div className="mt-10 pt-8 border-t border-ink-100">
+                <h3 className="text-lg font-bold text-ink-800 mb-2">Account Deletion</h3>
+                <p className="text-xs text-ink-500 mb-4">
+                  Submit a request to delete your patient account. Legally required payment and clinical records are retained per our{' '}
+                  <Link href="/delete-account" className="text-primary-600 font-semibold hover:underline">
+                    Account Deletion Policy
+                  </Link>
+                  .
+                </p>
+                {deletionStatus ? (
+                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">
+                    {deletionStatus}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {deletionError && (
+                      <p className="text-xs font-semibold text-red-600">{deletionError}</p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={deletionSubmitting}
+                      onClick={async () => {
+                        if (!confirm('Submit an account deletion request for administrative review?')) return
+                        setDeletionSubmitting(true)
+                        setDeletionError('')
+                        try {
+                          const res = await authApi.requestAccountDeletion()
+                          setDeletionStatus(res.data.message)
+                        } catch {
+                          setDeletionError('Could not submit deletion request. Please try again.')
+                        } finally {
+                          setDeletionSubmitting(false)
+                        }
+                      }}
+                      className="px-4 py-2.5 rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm font-bold hover:bg-red-100 transition-colors disabled:opacity-50"
+                    >
+                      {deletionSubmitting ? 'Submitting Request...' : 'Request Account Deletion'}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -278,7 +326,9 @@ export default function SettingsPage() {
             <div className="premium-card p-6 sm:p-8">
               <h2 className="text-xl font-extrabold text-ink-800 mb-6">Notification Preferences</h2>
               <div className="space-y-2">
-                {(Object.entries(notifPrefs) as [keyof typeof notifPrefs, boolean][]).map(([key, enabled]) => {
+                {(Object.entries(notifPrefs) as [keyof typeof notifPrefs, boolean][])
+                  .filter(([key]) => CHAT_ENABLED || key !== 'newMessages')
+                  .map(([key, enabled]) => {
                   const labels: Record<keyof typeof notifPrefs, { title: string; desc: string }> = {
                     appointmentReminders: { title: 'Appointment Reminders', desc: 'Get notified 24 hours and 1 hour before appointments' },
                     newMessages: { title: 'New Messages', desc: 'Notifications when doctors send you messages' },

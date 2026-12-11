@@ -137,6 +137,7 @@ model Appointment {
   preCheck      PreCheck?
   prescriptions Prescription?
 
+  @@unique([sessionId, tokenNumber])
   @@map("appointments")
 }
 

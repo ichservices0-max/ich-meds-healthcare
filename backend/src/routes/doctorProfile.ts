@@ -1,4 +1,4 @@
-import express from 'express';
+import express, { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import prisma from '../lib/prisma';
 import { authenticateDoctor } from '../middleware/auth';
@@ -80,6 +80,39 @@ router.post('/change-password', authenticateDoctor, async (req, res) => {
   } catch (error) {
     console.error('Change Doctor Password Error:', error);
     res.status(500).json({ error: 'Server error changing password' });
+  }
+});
+
+// @route   POST /api/doctor/profile/deletion-request
+// @desc    Submit an authenticated doctor account deletion request for manual review
+router.post('/deletion-request', authenticateDoctor, async (req: Request, res: Response) => {
+  try {
+    const doctorId = req.user!.id;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+
+    try {
+      await prisma.notification.create({
+        data: {
+          doctorId,
+          title: 'Account Deletion Request Received',
+          body: 'Your doctor account deletion request has been submitted for administrative review. No records have been deleted yet.',
+          type: 'system',
+        },
+      });
+    } catch {
+      // Do not fail request if notification creation is unavailable
+    }
+
+    console.info(`Doctor account deletion requested: doctorId=${doctorId}${reason ? ' (reason provided)' : ''}`);
+
+    res.status(202).json({
+      success: true,
+      status: 'REQUEST_SUBMITTED',
+      message: 'Your account deletion request has been submitted for administrative review. Your account has not been deleted yet.',
+    });
+  } catch (error) {
+    console.error('Doctor deletion request error:', error);
+    res.status(500).json({ error: 'Could not submit account deletion request.' });
   }
 });
 

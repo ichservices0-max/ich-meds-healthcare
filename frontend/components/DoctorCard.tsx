@@ -3,6 +3,7 @@
 import { motion } from 'framer-motion'
 import { Star, MapPin, DollarSign, Clock, CheckCircle } from 'lucide-react'
 import type { Doctor } from '@/lib/api'
+import { resolveBackendMediaUrl } from '@/lib/api'
 import LivePulseRing from './LivePulseRing'
 
 interface DoctorCardProps {
@@ -11,7 +12,8 @@ interface DoctorCardProps {
 }
 
 export default function DoctorCard({ doctor, onBook }: DoctorCardProps) {
-  const avatarUrl = doctor.profileImage || doctor.imageUrl || doctor.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(doctor.name)}&background=4F46E5&color=ffffff&bold=true&size=128`
+  const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(doctor.name)}&background=4F46E5&color=ffffff&bold=true&size=128`
+  const avatarUrl = resolveBackendMediaUrl(doctor.profileImage || doctor.imageUrl || doctor.avatar, fallbackAvatar)
 
   function renderStars(rating: number) {
     return Array.from({ length: 5 }, (_, i) => (
@@ -34,6 +36,10 @@ export default function DoctorCard({ doctor, onBook }: DoctorCardProps) {
           <img
             src={avatarUrl}
             alt={doctor.name}
+            onError={(e) => {
+              e.currentTarget.onerror = null
+              e.currentTarget.src = fallbackAvatar
+            }}
             className="w-14 h-14 rounded-2xl border-2 border-primary-100 object-cover"
           />
           {doctor.isOnline === true && (

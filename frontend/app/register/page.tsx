@@ -587,7 +587,15 @@ export default function RegisterPage() {
                       className="w-4 h-4 mt-1 border-surface-300 rounded text-primary focus:ring-primary cursor-pointer shrink-0"
                     />
                     <label htmlFor="terms" className="ml-2 text-xs text-ink-500 leading-relaxed select-none cursor-pointer">
-                      I agree to the <span className="text-primary-600 font-medium hover:underline">Terms</span> & <span className="text-primary-600 font-medium hover:underline">Privacy Policy</span> and consent to digital record processing.
+                      I agree to the{' '}
+                      <Link href="/terms" target="_blank" rel="noopener noreferrer" className="text-primary-600 font-medium hover:underline">
+                        Terms
+                      </Link>{' '}
+                      &amp;{' '}
+                      <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="text-primary-600 font-medium hover:underline">
+                        Privacy Policy
+                      </Link>{' '}
+                      and consent to digital record processing.
                     </label>
                   </div>
 

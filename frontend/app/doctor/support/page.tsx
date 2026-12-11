@@ -2,11 +2,13 @@
 
 import { useDoctorAuth } from '@/contexts/DoctorAuthContext';
 import { useState } from 'react';
+import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { FiChevronDown, FiChevronUp, FiMessageSquare, FiAlertCircle, FiHelpCircle, FiPhone, FiMail, FiSend } from 'react-icons/fi';
+import { FiChevronDown, FiChevronUp, FiAlertCircle, FiHelpCircle, FiMail, FiSend, FiShield } from 'react-icons/fi';
+import { LEGAL_CONFIG } from '@/lib/legal';
 
 const FAQS = [
-  { q: 'How do I get verified?', a: 'After registering, upload your Medical License, Registration Certificate, Degree Certificate, and Government ID. Our team will review your documents within 2–3 business days and notify you via email.' },
+  { q: 'How do I get verified?', a: 'After registering with your medical registration number and profile details, our admin team manually reviews your application and notifies you once approved.' },
   { q: 'Why am I not appearing in patient search results?', a: 'Only verified doctors appear in patient searches. Please ensure you have uploaded all required documents and wait for our verification team to approve your account.' },
   { q: 'How do I accept or reject appointments?', a: 'Go to the Dashboard or Appointments page. Click the green checkmark to Accept and the red X to Reject any pending request.' },
   { q: 'Can I update my consultation fee?', a: 'Yes! Go to your Profile page, click "Edit Profile", update the Consultation Fee field, and click "Save Changes".' },
@@ -44,11 +46,10 @@ export default function DoctorSupport() {
       </div>
 
       {/* Quick Contact Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {[
-          { icon: FiPhone, title: 'Emergency Helpline', desc: 'For urgent medical system issues', value: '+91 1800-XXX-XXXX', color: 'text-red-600 bg-red-50' },
-          { icon: FiMail, title: 'Email Support', desc: 'Get a response within 24 hours', value: 'support@ICH Meds.com', color: 'text-blue-600 bg-blue-50' },
-          { icon: FiMessageSquare, title: 'Live Chat', desc: 'Mon–Sat, 9 AM – 6 PM', value: 'Start Chat →', color: 'text-teal-600 bg-teal-50' },
+          { icon: FiMail, title: 'Email Support', desc: 'Official support email', value: LEGAL_CONFIG.supportEmail, mailto: `mailto:${LEGAL_CONFIG.supportEmail}`, color: 'text-blue-600 bg-blue-50' },
+          { icon: FiShield, title: 'Grievance & Legal', desc: 'View official policies & grievance details', value: 'Open Support Page →', href: '/support', color: 'text-teal-600 bg-teal-50' },
         ].map((card, i) => (
           <motion.div key={i} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}
             className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-5">
@@ -57,7 +58,17 @@ export default function DoctorSupport() {
             </div>
             <h3 className="font-semibold text-slate-900 dark:text-white">{card.title}</h3>
             <p className="text-xs text-slate-500 mt-0.5">{card.desc}</p>
-            <p className="text-sm font-medium text-blue-600 mt-2">{card.value}</p>
+            {card.mailto ? (
+              <a href={card.mailto} className="inline-block text-sm font-medium text-blue-600 mt-2 hover:underline break-all">
+                {card.value}
+              </a>
+            ) : card.href ? (
+              <Link href={card.href} className="inline-block text-sm font-medium text-blue-600 mt-2 hover:underline">
+                {card.value}
+              </Link>
+            ) : (
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300 mt-2">{card.value}</p>
+            )}
           </motion.div>
         ))}
       </div>

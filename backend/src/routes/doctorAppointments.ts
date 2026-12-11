@@ -231,45 +231,45 @@ router.patch('/sessions/:id/action', authenticateDoctor, async (req, res) => {
       return res.status(404).json({ error: 'Session not found' });
     }
 
+    const activeAppointments = session.appointments
+      .filter((appt) => !['CANCELLED', 'REJECTED'].includes(appt.status))
+      .sort((a, b) => a.tokenNumber - b.tokenNumber);
+
     let targetToken = tokenNumber || session.currentToken;
     let updatedStatus: string | undefined;
 
     if (action === 'CALL_NEXT') {
-      targetToken = session.currentToken + 1;
-      const maxBookedToken = session.appointments.reduce((max, appt) => Math.max(max, appt.tokenNumber), 0);
-      
-      if (targetToken > maxBookedToken) {
+      const nextAppt = activeAppointments.find((appt) => appt.tokenNumber > session.currentToken);
+      if (!nextAppt) {
         return res.status(400).json({ error: 'No more patients in queue' });
       }
-      
+
+      targetToken = nextAppt.tokenNumber;
       updatedStatus = 'CALLED';
       await prisma.$transaction([
         prisma.doctorSession.update({
           where: { id },
           data: { currentToken: targetToken },
         }),
-        prisma.appointment.updateMany({
-          where: { sessionId: id, tokenNumber: targetToken },
+        prisma.appointment.update({
+          where: { id: nextAppt.id },
           data: { status: 'CALLED' },
-        })
+        }),
       ]);
-    } else if (action === 'START') {
-      updatedStatus = 'IN_CONSULTATION';
-      await prisma.appointment.updateMany({
-        where: { sessionId: id, tokenNumber: targetToken },
-        data: { status: 'IN_CONSULTATION' },
-      });
-    } else if (action === 'COMPLETE') {
-      updatedStatus = 'COMPLETED';
-      await prisma.appointment.updateMany({
-        where: { sessionId: id, tokenNumber: targetToken },
-        data: { status: 'COMPLETED' },
-      });
-    } else if (action === 'SKIP') {
-      updatedStatus = 'NO_SHOW';
-      await prisma.appointment.updateMany({
-        where: { sessionId: id, tokenNumber: targetToken },
-        data: { status: 'NO_SHOW' },
+    } else if (action === 'START' || action === 'COMPLETE' || action === 'SKIP') {
+      const targetAppt = activeAppointments.find((appt) => appt.tokenNumber === targetToken);
+      if (!targetAppt) {
+        return res.status(404).json({ error: 'Active appointment not found for this token' });
+      }
+      updatedStatus =
+        action === 'START'
+          ? 'IN_CONSULTATION'
+          : action === 'COMPLETE'
+          ? 'COMPLETED'
+          : 'NO_SHOW';
+      await prisma.appointment.update({
+        where: { id: targetAppt.id },
+        data: { status: updatedStatus },
       });
     } else {
       return res.status(400).json({ error: 'Invalid action' });

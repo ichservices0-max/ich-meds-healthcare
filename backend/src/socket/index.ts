@@ -3,6 +3,7 @@ import { Server, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import prisma from '../lib/prisma';
 import { doctorPresence, syncDoctorOnlineDb } from '../services/doctorPresence';
+import { isChatEnabled } from '../config/features';
 
 // ─── Exported io instance ─────────────────────────────────────────────────────
 let io: Server;
@@ -90,6 +91,10 @@ export function setupSocket(server: http.Server): Server {
 
     // ── Join appointment room ──────────────────────────────────────────────────
     socket.on('join-room', async (appointmentId: string) => {
+      if (!isChatEnabled()) {
+        socket.emit('error', { message: 'Doctor-patient chat is temporarily disabled.' });
+        return;
+      }
       if (!appointmentId || typeof appointmentId !== 'string') return;
       const appt = await prisma.appointment.findFirst({
         where: {
@@ -108,6 +113,7 @@ export function setupSocket(server: http.Server): Server {
 
     // ── Leave room ────────────────────────────────────────────────────────────
     socket.on('leave-room', (appointmentId: string) => {
+      if (!isChatEnabled()) return;
       if (!appointmentId || typeof appointmentId !== 'string') return;
       socket.leave(appointmentId);
       console.log(`[Socket.io] Socket ${socket.id} left room: ${appointmentId}`);
@@ -130,6 +136,10 @@ export function setupSocket(server: http.Server): Server {
         content: string;
         fileUrl?: string | null;
       }) => {
+        if (!isChatEnabled()) {
+          socket.emit('error', { message: 'Doctor-patient chat is temporarily disabled.' });
+          return;
+        }
         try {
           const { appointmentId, content, fileUrl } = payload;
           const senderId = socket.data.userId as string;
@@ -179,6 +189,7 @@ export function setupSocket(server: http.Server): Server {
 
     // ── Typing Indicator ──────────────────────────────────────────────────────
     socket.on('typing', (payload: { roomId: string; userId: string; isTyping: boolean }) => {
+      if (!isChatEnabled()) return;
       if (!payload?.roomId) return;
       socket.to(payload.roomId).emit('typing', payload);
     });

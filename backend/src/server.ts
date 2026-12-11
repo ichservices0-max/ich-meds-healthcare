@@ -24,8 +24,9 @@ import precheckRoutes from './routes/precheck';
 import adminRoutes from './routes/admin';
 import paymentRoutes from './routes/payment';
 import registrationPaymentRoutes from './routes/registrationPayment';
+import createChatAttachmentsRouter from './routes/chatAttachments';
+import createSecureUploadsRouter from './routes/documents';
 import prisma from './lib/prisma';
-import { isMedicalReportsEnabled } from './config/features';
 
 // â”€â”€â”€ Express App â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const app = express();
@@ -109,14 +110,9 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // ─── Static Files ─────────────────────────────────────────────────────────────
 const uploadsPath = path.resolve(__dirname, '../uploads');
-// Preserve chat attachments while blocking public access to medical reports when disabled
-app.use('/uploads/chats', express.static(path.join(uploadsPath, 'chats')));
-app.use('/uploads', (req, res, next) => {
-  if (!isMedicalReportsEnabled()) {
-    return res.status(403).json({ error: 'Medical reports access is temporarily disabled.' });
-  }
-  return express.static(uploadsPath)(req, res, next);
-});
+// Permanently replace public static serving of /uploads/chats with authenticated, participant-scoped handler
+app.use('/uploads/chats', createChatAttachmentsRouter(uploadsPath));
+app.use('/uploads', createSecureUploadsRouter(uploadsPath));
 
 // â”€â”€â”€ Health & Debug Check â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.get(['/health', '/api/health'], (_req, res) => {

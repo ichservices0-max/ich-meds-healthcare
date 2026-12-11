@@ -6,7 +6,7 @@ import { Calendar, Clock, MapPin, Video, MessageSquare, X, Plus, FileText } from
 import Link from 'next/link'
 import { appointmentsApi } from '@/lib/api'
 import type { Appointment, Doctor } from '@/lib/api'
-import { VIDEO_CONSULTATION_ENABLED } from '@/lib/features'
+import { CHAT_ENABLED, VIDEO_CONSULTATION_ENABLED } from '@/lib/features'
 import dynamic from 'next/dynamic'
 import ChatPanel from '@/components/ChatPanel'
 const VideoConsultation = dynamic(() => import('@/components/VideoConsultation'), {
@@ -219,12 +219,14 @@ export default function AppointmentsPage() {
                             <ClipboardList className="w-4 h-4" /> Fill Pre-Check
                           </button>
                           
-                          <button
-                            onClick={() => { setChatDoctor(appt.doctor); setChatRoomId(appt.id || appt._id || '') }}
-                            className="btn-secondary flex items-center gap-2 text-sm py-2 px-4 bg-white"
-                          >
-                            <MessageSquare className="w-4 h-4" /> Message
-                          </button>
+                          {CHAT_ENABLED && (
+                            <button
+                              onClick={() => { setChatDoctor(appt.doctor); setChatRoomId(appt.id || appt._id || '') }}
+                              className="btn-secondary flex items-center gap-2 text-sm py-2 px-4 bg-white"
+                            >
+                              <MessageSquare className="w-4 h-4" /> Message
+                            </button>
+                          )}
                           
                           {VIDEO_CONSULTATION_ENABLED && (appt.status === 'IN_PROGRESS' || appt.status === 'IN_CONSULTATION' || appt.status === 'CALLED') && appt.type === 'video' && (
                             <button
@@ -252,12 +254,14 @@ export default function AppointmentsPage() {
       </AnimatePresence>
 
       {/* Chat panel */}
-      <ChatPanel
-        isOpen={!!chatDoctor}
-        onClose={() => setChatDoctor(null)}
-        doctor={chatDoctor}
-        roomId={chatRoomId}
-      />
+      {CHAT_ENABLED && (
+        <ChatPanel
+          isOpen={!!chatDoctor}
+          onClose={() => setChatDoctor(null)}
+          doctor={chatDoctor}
+          roomId={chatRoomId}
+        />
+      )}
 
       {/* Video consultation */}
       {VIDEO_CONSULTATION_ENABLED && (

@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import prisma from '../lib/prisma';
 import { protectPatient } from '../middleware/auth';
 import { authIpLimiter, authAccountLimiter } from '../middleware/rateLimiter';
-import { isMedicalReportsEnabled } from '../config/features';
+import { isChatEnabled, isMedicalReportsEnabled } from '../config/features';
 
 const router = Router();
 
@@ -353,6 +353,7 @@ router.get('/dashboard-stats', protectPatient, async (req: Request, res: Respons
   try {
     const patientId = req.user!.id;
     const medicalReportsEnabled = isMedicalReportsEnabled();
+    const chatEnabled = isChatEnabled();
 
     const [totalDoctors, messagesCount, medicalRecordsCount] = await Promise.all([
       prisma.doctor.count({
@@ -362,13 +363,15 @@ router.get('/dashboard-stats', protectPatient, async (req: Request, res: Respons
           deletedAt: null,
         },
       }),
-      prisma.message.count({
-        where: {
-          appointment: {
-            patientId,
-          },
-        },
-      }),
+      chatEnabled
+        ? prisma.message.count({
+            where: {
+              appointment: {
+                patientId,
+              },
+            },
+          })
+        : Promise.resolve(0),
       medicalReportsEnabled
         ? prisma.medicalRecord.count({ where: { patientId } })
         : Promise.resolve(null),
@@ -379,10 +382,43 @@ router.get('/dashboard-stats', protectPatient, async (req: Request, res: Respons
       messagesCount,
       medicalRecordsCount,
       medicalReportsEnabled,
+      chatEnabled,
     });
   } catch (error) {
     console.error('Dashboard stats error:', error);
     res.status(500).json({ error: 'Could not fetch dashboard statistics.' });
+  }
+});
+
+// ─── POST /api/auth/deletion-request ──────────────────────────────────────────
+router.post('/deletion-request', protectPatient, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const patientId = req.user!.id;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+
+    try {
+      await prisma.notification.create({
+        data: {
+          patientId,
+          title: 'Account Deletion Request Received',
+          body: 'Your account deletion request has been submitted for administrative review. No records have been deleted yet.',
+          type: 'system',
+        },
+      });
+    } catch {
+      // Do not fail request if notification creation is unavailable
+    }
+
+    console.info(`Patient account deletion requested: patientId=${patientId}${reason ? ' (reason provided)' : ''}`);
+
+    res.status(202).json({
+      success: true,
+      status: 'REQUEST_SUBMITTED',
+      message: 'Your account deletion request has been submitted for administrative review. Your account has not been deleted yet.',
+    });
+  } catch (error) {
+    console.error('Patient deletion request error:', error);
+    res.status(500).json({ error: 'Could not submit account deletion request.' });
   }
 });
 

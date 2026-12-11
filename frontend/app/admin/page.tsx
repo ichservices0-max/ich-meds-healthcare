@@ -2,6 +2,7 @@
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
+import { resolveBackendMediaUrl } from '@/lib/api';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Users,
@@ -53,6 +54,7 @@ interface Doctor {
   isBlocked?: boolean;
   deletedAt?: string | null;
   registrationNumber: string;
+  imageUrl?: string | null;
   documents?: Record<string, string | null> | null;
   createdAt: string;
   _count?: {
@@ -626,9 +628,25 @@ function AdminDashboardContent() {
                     return (
                     <tr key={doc.id} className="hover:bg-surface-50 transition-colors">
                       <td className="px-6 py-4">
-                        <p className="font-semibold text-ink-800">{doc.name}</p>
-                        <p className="text-xs text-ink-400">{doc.email}</p>
-                        {doc.phone && <p className="text-xs text-ink-400">{doc.phone}</p>}
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={resolveBackendMediaUrl(
+                              doc.imageUrl,
+                              `https://ui-avatars.com/api/?name=${encodeURIComponent(doc.name)}&background=4F46E5&color=fff&size=64`,
+                            )}
+                            alt={doc.name}
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(doc.name)}&background=4F46E5&color=fff&size=64`;
+                            }}
+                            className="w-9 h-9 rounded-full object-cover border border-surface-200 shrink-0"
+                          />
+                          <div>
+                            <p className="font-semibold text-ink-800">{doc.name}</p>
+                            <p className="text-xs text-ink-400">{doc.email}</p>
+                            {doc.phone && <p className="text-xs text-ink-400">{doc.phone}</p>}
+                          </div>
+                        </div>
                       </td>
                       <td className="px-6 py-4">{doc.specialty}</td>
                       <td className="px-6 py-4 text-ink-500">{doc.registrationNumber}</td>
@@ -1109,9 +1127,23 @@ function AdminDashboardContent() {
         <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-xl">
             <div className="flex items-start justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-ink-800">{selectedDoctor.name}</h3>
-                <p className="text-xs text-ink-500">{selectedDoctor.specialty} • {selectedDoctor.registrationNumber}</p>
+              <div className="flex items-center gap-3">
+                <img
+                  src={resolveBackendMediaUrl(
+                    selectedDoctor.imageUrl,
+                    `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedDoctor.name)}&background=4F46E5&color=fff&size=96`,
+                  )}
+                  alt={selectedDoctor.name}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedDoctor.name)}&background=4F46E5&color=fff&size=96`;
+                  }}
+                  className="w-12 h-12 rounded-xl object-cover border border-surface-200 shrink-0"
+                />
+                <div>
+                  <h3 className="text-lg font-bold text-ink-800">{selectedDoctor.name}</h3>
+                  <p className="text-xs text-ink-500">{selectedDoctor.specialty} • {selectedDoctor.registrationNumber}</p>
+                </div>
               </div>
               <button type="button" onClick={() => setSelectedDoctor(null)} className="p-1 text-ink-400 hover:text-ink-700">
                 <X className="w-5 h-5" />

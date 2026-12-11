@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { appointmentsApi, authApi, doctorsApi, notificationsApi } from '@/lib/api'
-import { VIDEO_CONSULTATION_ENABLED, MEDICAL_REPORTS_ENABLED } from '@/lib/features'
+import { VIDEO_CONSULTATION_ENABLED, MEDICAL_REPORTS_ENABLED, CHAT_ENABLED } from '@/lib/features'
 import { getSocket } from '@/lib/socket'
 import type { Appointment, Doctor, Notification } from '@/lib/api'
 import DoctorCard from '@/components/DoctorCard'
@@ -45,6 +45,7 @@ interface PatientDashboardStats {
   messagesCount: number
   medicalRecordsCount: number | null
   medicalReportsEnabled: boolean
+  chatEnabled?: boolean
 }
 
 export default function DashboardHome() {
@@ -122,6 +123,7 @@ export default function DashboardHome() {
   })
 
   const showMedicalRecordsStat = MEDICAL_REPORTS_ENABLED && dashboardStats?.medicalReportsEnabled !== false
+  const showChatStat = CHAT_ENABLED && dashboardStats?.chatEnabled !== false
 
   const stats = [
     {
@@ -149,13 +151,17 @@ export default function DashboardHome() {
           },
         ]
       : []),
-    {
-      label: 'Messages',
-      value: statsLoading ? '…' : statsError || !dashboardStats ? '--' : dashboardStats.messagesCount,
-      sublabel: statsError ? 'Unavailable' : dashboardStats?.messagesCount === 0 ? 'No messages yet' : undefined,
-      icon: MessageSquare,
-      color: 'bg-gold-50 text-gold-600 border-gold-100',
-    },
+    ...(showChatStat
+      ? [
+          {
+            label: 'Messages',
+            value: statsLoading ? '…' : statsError || !dashboardStats ? '--' : dashboardStats.messagesCount,
+            sublabel: statsError ? 'Unavailable' : dashboardStats?.messagesCount === 0 ? 'No messages yet' : undefined,
+            icon: MessageSquare,
+            color: 'bg-gold-50 text-gold-600 border-gold-100',
+          },
+        ]
+      : []),
   ]
 
   const greeting = getGreeting()

@@ -2,6 +2,7 @@
 
 import { useDoctorAuth } from '@/contexts/DoctorAuthContext';
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import axios from 'axios';
 import { motion } from 'framer-motion';
 import { FiUser, FiMail, FiPhone, FiBriefcase, FiMapPin, FiDollarSign, FiStar, FiCheckCircle, FiClock, FiXCircle, FiEdit2, FiSave, FiLock } from 'react-icons/fi';
@@ -63,6 +64,9 @@ export default function DoctorProfile() {
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState('');
+  const [deletionSubmitting, setDeletionSubmitting] = useState(false);
+  const [deletionMessage, setDeletionMessage] = useState('');
+  const [deletionError, setDeletionError] = useState('');
 
   const handlePasswordSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -312,6 +316,52 @@ export default function DoctorProfile() {
                 <span>{passwordSaving ? 'Updating...' : 'Update Password'}</span>
               </button>
             </form>
+
+            <div className="mt-8 pt-6 border-t border-slate-200 dark:border-slate-700">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Account Deletion</h3>
+              <p className="text-xs text-slate-500 mb-3">
+                Submit a request to delete your doctor account. Legally required clinical and audit records are retained per our{' '}
+                <Link href="/delete-account" className="text-blue-600 font-semibold hover:underline">
+                  Account Deletion Policy
+                </Link>
+                .
+              </p>
+              {deletionMessage ? (
+                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                  {deletionMessage}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {deletionError && <p className="text-xs text-red-600">{deletionError}</p>}
+                  <button
+                    type="button"
+                    disabled={deletionSubmitting}
+                    onClick={async () => {
+                      if (!confirm('Submit a doctor account deletion request for administrative review?')) return;
+                      setDeletionSubmitting(true);
+                      setDeletionError('');
+                      try {
+                        const token = localStorage.getItem('doctorToken');
+                        const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000').replace(/\/+$/, '');
+                        const res = await axios.post(
+                          `${baseUrl}/api/doctor/profile/deletion-request`,
+                          {},
+                          { headers: { Authorization: `Bearer ${token}` } },
+                        );
+                        setDeletionMessage(res.data.message);
+                      } catch {
+                        setDeletionError('Could not submit deletion request. Please try again.');
+                      } finally {
+                        setDeletionSubmitting(false);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100 transition-colors disabled:opacity-50"
+                  >
+                    {deletionSubmitting ? 'Submitting Request...' : 'Request Account Deletion'}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </motion.div>
       </div>

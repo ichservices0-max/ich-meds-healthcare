@@ -5,6 +5,7 @@ import fs from 'fs';
 import prisma from '../lib/prisma';
 import { authenticateDoctor } from '../middleware/auth';
 import { isMedicalReportsEnabled } from '../config/features';
+import { signLocalUploadPath } from '../services/secureDocuments';
 
 const router = Router();
 
@@ -83,7 +84,12 @@ router.get('/:patientId/records', async (req: Request, res: Response): Promise<v
       orderBy: { createdAt: 'desc' },
     });
 
-    res.status(200).json({ success: true, data: records });
+    const signedRecords = records.map((r) => ({
+      ...r,
+      fileUrl: signLocalUploadPath(r.fileUrl) || r.fileUrl,
+    }));
+
+    res.status(200).json({ success: true, data: signedRecords });
   } catch (error) {
     console.error('Fetch patient records error:', error);
     res.status(500).json({ error: 'Could not fetch records.' });

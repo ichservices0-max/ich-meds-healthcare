@@ -4,11 +4,19 @@ import path from 'path';
 import fs from 'fs';
 import prisma from '../lib/prisma';
 import { authenticateDoctor } from '../middleware/auth';
+import { isChatEnabled } from '../config/features';
 
 const router = Router();
 
-// All message routes require doctor authentication
+// All message routes require doctor authentication and chat feature flag
 router.use(authenticateDoctor);
+router.use((_req: Request, res: Response, next) => {
+  if (!isChatEnabled()) {
+    res.status(403).json({ error: 'Doctor-patient chat is temporarily disabled.' });
+    return;
+  }
+  next();
+});
 
 // ─── GET /api/doctor/messages/:appointmentId ─────────────────────────────────
 router.get('/:appointmentId', async (req: Request, res: Response): Promise<void> => {

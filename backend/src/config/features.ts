@@ -7,3 +7,6 @@ export const isVideoConsultationEnabled = (): boolean =>
 
 export const isMedicalReportsEnabled = (): boolean =>
   process.env.ENABLE_MEDICAL_REPORTS === 'true';
+
+export const isChatEnabled = (): boolean =>
+  process.env.ENABLE_CHAT === 'true';
