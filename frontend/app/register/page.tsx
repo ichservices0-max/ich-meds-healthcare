@@ -339,7 +339,7 @@ export default function RegisterPage() {
       {/* Right Image Section */}
       <div className="hidden lg:flex lg:w-1/2 relative bg-slate-950 overflow-hidden items-center justify-center p-12 order-2">
         <Image
-          src="/images/hospital_hero.png"
+          src="/images/hospital.png"
           alt="Modern Hospital"
           fill
           className="object-cover opacity-20"

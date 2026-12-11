@@ -44,7 +44,7 @@ export default function SupportPage() {
             </p>
             <p className="text-sm text-ink-600">
               <strong>Support Email:</strong>{' '}
-              <a href={`mailto:${LEGAL_CONFIG.supportEmail}`} className="text-primary-600 font-semibold hover:underline break-all">
+              <a href={`mailto:${LEGAL_CONFIG.supportEmail}`} className="text-primary-600 font-semibold hover:underline break-words inline-block max-w-full">
                 {LEGAL_CONFIG.supportEmail}
               </a>
             </p>

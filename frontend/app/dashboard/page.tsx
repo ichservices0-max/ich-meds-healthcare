@@ -177,7 +177,7 @@ export default function DashboardHome() {
       >
         {/* Hospital Background */}
         <div className="absolute inset-0 z-0">
-          <img src="/images/hospital_hero.png" alt="Hospital" className="w-full h-full object-cover opacity-25" />
+          <img src="/images/hospital.png" alt="Hospital" className="w-full h-full object-cover opacity-25" />
           <div className="absolute inset-0 bg-gradient-to-r from-primary-950 via-primary-900/90 to-primary-900/40" />
         </div>
         
