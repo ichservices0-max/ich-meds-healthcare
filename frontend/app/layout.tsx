@@ -3,6 +3,7 @@ import './globals.css'
 import { ThemeProvider } from '@/contexts/ThemeContext'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { Toaster } from 'react-hot-toast'
+import { ServiceWorkerRegistration } from '@/components/ServiceWorkerRegistration'
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -12,15 +13,22 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: 'ICH Meds — Patient Portal',
-  description: 'ICH Meds — Your comprehensive ICH Meds management platform. Book appointments, consult doctors, and manage medical records securely.',
-  keywords: 'ICH Meds, ICH Meds, patient portal, doctor appointment, medical records, telemedicine',
+  description: 'Book doctor appointments, track live clinic queue tokens, and manage your ICH Meds account.',
+  keywords: 'ICH Meds, patient portal, doctor appointment, clinic queue, appointment booking',
   authors: [{ name: 'ICH Meds Team' }],
+  manifest: '/manifest.webmanifest',
   icons: {
-    icon: '/favicon.ico',
+    icon: [
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+    ],
   },
   openGraph: {
     title: 'ICH Meds — Patient Portal',
-    description: 'ICH Meds — Your comprehensive ICH Meds management platform',
+    description: 'Book doctor appointments, track live clinic queue tokens, and manage your ICH Meds account.',
     type: 'website',
   },
 }
@@ -35,6 +43,7 @@ export default function RootLayout({
       <body className="font-sans bg-surface-50 text-ink min-h-screen antialiased">
         <ThemeProvider>
           <AuthProvider>
+            <ServiceWorkerRegistration />
             {children}
             <Toaster
               position="top-right"
