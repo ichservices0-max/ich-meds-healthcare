@@ -60,7 +60,6 @@ export const protectPatient = async (
       where: { id: decoded.id },
       select: {
         id: true,
-        registrationPaymentStatus: true,
         isBlocked: true,
         deletedAt: true,
       },
@@ -78,14 +77,6 @@ export const protectPatient = async (
       res.status(403).json({
         error: 'Your account has been blocked by an administrator.',
         code: 'ACCOUNT_BLOCKED',
-      });
-      return;
-    }
-
-    if (patient.registrationPaymentStatus !== 'PAID') {
-      res.status(403).json({
-        error: 'Registration payment required before accessing patient features.',
-        code: 'REGISTRATION_PAYMENT_REQUIRED',
       });
       return;
     }

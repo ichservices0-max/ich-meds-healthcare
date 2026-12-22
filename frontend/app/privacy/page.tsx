@@ -46,7 +46,7 @@ export default function PrivacyPolicyPage() {
         <section className="space-y-2">
           <h2 className="text-lg font-bold text-ink-800">3. Payment Processing (PayU)</h2>
           <p className="text-sm text-ink-600">
-            Patient registration includes a one-time ₹10 Profile Making Charge processed through PayU. Doctor registration is free of charge. {LEGAL_CONFIG.appName} stores transaction identifiers, payment status, and gateway verification metadata needed for reconciliation and auditability, and does not store raw debit/credit card numbers, CVVs, or UPI PINs.
+            Patient and doctor registration on {LEGAL_CONFIG.appName} is free of charge. Where payments are processed through PayU (including historical or appointment transactions), {LEGAL_CONFIG.appName} stores transaction identifiers, payment status, and gateway verification metadata needed for reconciliation and auditability, and does not store raw debit/credit card numbers, CVVs, or UPI PINs.
           </p>
         </section>
 

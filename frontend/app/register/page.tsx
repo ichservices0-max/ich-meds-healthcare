@@ -1,50 +1,19 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import {
   Heart, User, Mail, Phone, Lock, Eye, EyeOff, Loader2, AlertCircle,
-  CheckCircle, Quote, ArrowLeft, ArrowRight, ShieldCheck
+  CheckCircle, Quote, ArrowRight
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
-import api from '@/lib/api'
-
-function isValidJwtToken(token: unknown): token is string {
-  return typeof token === 'string' && token.split('.').length === 3 && token.length > 20
-}
-
-function removeStalePayUForms() {
-  if (typeof document === 'undefined') return
-  document.querySelectorAll('form[data-payu-checkout="true"]').forEach((el) => el.remove())
-}
-
-function submitFreshPayUForm(paymentUrl: string, fields: Record<string, unknown>) {
-  removeStalePayUForms()
-  const paymentForm = document.createElement('form')
-  paymentForm.method = 'POST'
-  paymentForm.action = paymentUrl
-  paymentForm.setAttribute('data-payu-checkout', 'true')
-
-  Object.entries(fields).forEach(([name, value]) => {
-    if (value === null || value === undefined) return
-    const input = document.createElement('input')
-    input.type = 'hidden'
-    input.name = name
-    input.value = String(value)
-    paymentForm.appendChild(input)
-  })
-
-  document.body.appendChild(paymentForm)
-  paymentForm.submit()
-}
 
 export default function RegisterPage() {
   const router = useRouter()
-  const { register, login, completeLoginWithToken } = useAuth()
-  const [step, setStep] = useState<'details' | 'payment'>('details')
+  const { register } = useAuth()
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -54,36 +23,14 @@ export default function RegisterPage() {
   })
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
-  const [registrationCompleted, setRegistrationCompleted] = useState(false)
-  const [registeredEmail, setRegisteredEmail] = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  const [verificationPending, setVerificationPending] = useState(false)
-  const [statusMessage, setStatusMessage] = useState('')
   const [error, setError] = useState('')
   const [agreed, setAgreed] = useState(false)
-  const paymentInFlightRef = useRef(false)
-
-  useEffect(() => {
-    const handlePageShow = (event: PageTransitionEvent) => {
-      removeStalePayUForms()
-      if (event.persisted) {
-        paymentInFlightRef.current = false
-        setIsLoading(false)
-      }
-    }
-    window.addEventListener('pageshow', handlePageShow)
-    return () => window.removeEventListener('pageshow', handlePageShow)
-  }, [])
 
   function handleChange(field: keyof typeof formData) {
     return (e: React.ChangeEvent<HTMLInputElement>) => {
-      const nextVal = e.target.value
-      setFormData((prev) => ({ ...prev, [field]: nextVal }))
-      if (field === 'email' && registeredEmail && nextVal.trim().toLowerCase() !== registeredEmail) {
-        setRegistrationCompleted(false)
-      }
+      setFormData((prev) => ({ ...prev, [field]: e.target.value }))
       setError('')
-      setStatusMessage('')
     }
   }
 
@@ -92,10 +39,10 @@ export default function RegisterPage() {
     return null
   }
 
-  function handleProceedToPayment(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (isLoading) return
     setError('')
-    setStatusMessage('')
 
     if (!formData.name || !formData.email || !formData.mobile || !formData.password) {
       setError('Please fill in all required fields')
@@ -123,193 +70,35 @@ export default function RegisterPage() {
       return
     }
 
-    // Move to ₹10 Payment Step
-    setStep('payment')
-  }
-
-  async function handleCheckPendingStatus() {
-    if (paymentInFlightRef.current || isLoading) return
-    const regToken = typeof window !== 'undefined' ? localStorage.getItem('ICH Meds_reg_token') : null
-    if (!regToken) {
-      setError('Session expired. Please sign in to verify your payment status.')
-      return
-    }
-
-    paymentInFlightRef.current = true
-    setIsLoading(true)
-    setError('')
-    setStatusMessage('')
-    let navigating = false
-
-    try {
-      const res = await api.post(
-        '/registration-payment/check-status',
-        {},
-        { headers: { Authorization: `Bearer ${regToken}` } }
-      )
-      const data = res.data
-
-      if (data?.status === 'PAID' && isValidJwtToken(data?.token)) {
-        completeLoginWithToken(data.token)
-        localStorage.removeItem('ICH Meds_reg_token')
-        navigating = true
-        router.push('/dashboard')
-        return
-      }
-
-      if (data?.status === 'FAILED' || data?.status === 'NOT_STARTED') {
-        setVerificationPending(false)
-        setStatusMessage('PayU confirmed the previous attempt was not captured. You may safely start a new ₹10 payment.')
-        return
-      }
-
-      setVerificationPending(true)
-      setStatusMessage(
-        data?.message || 'Payment verification is still in progress with PayU. Please wait and check again shortly.'
-      )
-    } catch (err: unknown) {
-      const errData = (err as { response?: { data?: { error?: string; message?: string; verificationPending?: boolean } } })?.response?.data
-      if (errData?.verificationPending) {
-        setVerificationPending(true)
-      }
-      setError(errData?.error || errData?.message || 'Could not verify payment status right now. Please try checking again shortly.')
-    } finally {
-      if (!navigating) {
-        paymentInFlightRef.current = false
-        setIsLoading(false)
-      }
-    }
-  }
-
-  async function handleCompletePaymentAndRegister() {
-    if (paymentInFlightRef.current || isLoading || verificationPending) return
-    paymentInFlightRef.current = true
-    setError('')
-    setStatusMessage('')
     setIsLoading(true)
     let navigatingAway = false
 
     try {
-      const normalizedEmail = formData.email.trim().toLowerCase()
-      let regToken = typeof window !== 'undefined' ? localStorage.getItem('ICH Meds_reg_token') : null
-
-      if (!registrationCompleted || registeredEmail !== normalizedEmail) {
-        try {
-          const result = await register({
-            name: formData.name,
-            email: formData.email,
-            mobile: formData.mobile,
-            password: formData.password,
-          })
-          regToken = result?.registrationToken || regToken
-        } catch (registrationError: unknown) {
-          const errObj = registrationError as {
-            response?: {
-              status?: number
-              data?: { error?: string; message?: string; code?: string; registrationToken?: string }
-            }
-          }
-
-          const errorMessage =
-            errObj.response?.data?.error ||
-            errObj.response?.data?.message ||
-            ''
-
-          if (
-            errObj.response?.status === 409 &&
-            /email is already registered/i.test(errorMessage)
-          ) {
-            try {
-              await login(formData.email, formData.password)
-              // Already paid & logged in via verified backend JWT
-              navigatingAway = true
-              router.push('/dashboard')
-              return
-            } catch (loginErr: unknown) {
-              const loginErrObj = loginErr as {
-                response?: { status?: number; data?: { code?: string; registrationToken?: string } }
-              }
-              if (
-                loginErrObj.response?.status === 403 &&
-                loginErrObj.response?.data?.code === 'REGISTRATION_PAYMENT_REQUIRED' &&
-                loginErrObj.response?.data?.registrationToken
-              ) {
-                regToken = loginErrObj.response.data.registrationToken
-                if (typeof window !== 'undefined') {
-                  localStorage.setItem('ICH Meds_reg_token', regToken)
-                }
-              } else {
-                throw loginErr
-              }
-            }
-          } else {
-            throw registrationError
-          }
-        }
-
-        setRegisteredEmail(normalizedEmail)
-        setRegistrationCompleted(true)
-      }
-
-      // Request a fresh server-generated PayU checkout payload (reconciles any earlier attempt first).
-      const response = await api.post(
-        '/registration-payment/create-registration-payment',
-        {},
-        regToken ? { headers: { Authorization: `Bearer ${regToken}` } } : undefined
-      )
-      const data = response.data
-
-      if (data.alreadyPaid) {
-        if (data.status === 'PAID' && isValidJwtToken(data.token)) {
-          completeLoginWithToken(data.token)
-          if (typeof window !== 'undefined') {
-            localStorage.removeItem('ICH Meds_reg_token')
-          }
-          navigatingAway = true
-          router.push('/dashboard')
-          return
-        }
-        navigatingAway = true
-        router.push('/login')
-        return
-      }
-
-      if (
-        !data.paymentUrl ||
-        !data.fields ||
-        typeof data.fields !== 'object' ||
-        !(data.fields as Record<string, unknown>).txnid ||
-        !(data.fields as Record<string, unknown>).hash
-      ) {
-        throw new Error('The payment service returned an invalid checkout response.')
-      }
-
-      // Keep button locked while browser submits fresh server-generated fields to PayU.
+      await register({
+        name: formData.name,
+        email: formData.email,
+        mobile: formData.mobile,
+        password: formData.password,
+      })
       navigatingAway = true
-      submitFreshPayUForm(data.paymentUrl, data.fields as Record<string, unknown>)
+      router.push('/dashboard')
     } catch (err: unknown) {
       const errData = (err as {
         response?: {
           data?: {
             message?: string
             error?: string
-            verificationPending?: boolean
           }
         }
       })?.response?.data
 
-      if (errData?.verificationPending) {
-        setVerificationPending(true)
-      }
-
       const message =
         errData?.message ||
         errData?.error ||
-        (err instanceof Error ? err.message : 'Registration or payment initiation failed. Please try again.')
+        (err instanceof Error ? err.message : 'Registration failed. Please try again.')
       setError(message)
     } finally {
       if (!navigatingAway) {
-        paymentInFlightRef.current = false
         setIsLoading(false)
       }
     }
@@ -393,88 +182,23 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          {/* Stepper indicator */}
-          <div className="flex items-center justify-between mb-6 bg-white p-2 rounded-xl border border-ink-100 shadow-sm">
-            <div className={`flex items-center gap-2 text-xs font-bold ${step === 'details' ? 'text-primary-600' : 'text-ink-400'}`}>
-              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${step === 'details' ? 'bg-primary-600 text-white' : 'bg-emerald-100 text-emerald-700'}`}>
-                {step === 'payment' ? '✓' : '1'}
-              </span>
-              Patient Info
-            </div>
-            <div className="w-8 h-0.5 bg-ink-200" />
-            <div className={`flex items-center gap-2 text-xs font-bold ${step === 'payment' ? 'text-emerald-600' : 'text-ink-400'}`}>
-              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${step === 'payment' ? 'bg-emerald-600 text-white' : 'bg-ink-100 text-ink-500'}`}>
-                2
-              </span>
-              Profile Fee (₹10)
-            </div>
-          </div>
-
-          {/* Status Notice Banner */}
-          {statusMessage && (
-            <motion.div
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              className={`mb-6 flex items-start gap-2 rounded-xl px-4 py-3 border ${
-                verificationPending
-                  ? 'bg-amber-50 border-amber-200'
-                  : 'bg-emerald-50 border-emerald-200'
-              }`}
-            >
-              <CheckCircle
-                className={`w-5 h-5 shrink-0 mt-0.5 ${
-                  verificationPending ? 'text-amber-600' : 'text-emerald-600'
-                }`}
-              />
-              <p
-                className={`text-sm ${
-                  verificationPending ? 'text-amber-800' : 'text-emerald-800'
-                }`}
-              >
-                {statusMessage}
-              </p>
-            </motion.div>
-          )}
-
           {/* Error Banner */}
           {error && (
             <motion.div
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
-              className={`mb-6 flex items-start gap-2 rounded-xl px-4 py-3 border ${
-                verificationPending
-                  ? 'bg-amber-50 border-amber-200'
-                  : 'bg-red-50 border-red-100'
-              }`}
+              className="mb-6 flex items-start gap-2 rounded-xl px-4 py-3 border bg-red-50 border-red-100"
             >
-              <AlertCircle
-                className={`w-5 h-5 shrink-0 mt-0.5 ${
-                  verificationPending ? 'text-amber-600' : 'text-red-500'
-                }`}
-              />
-              <p
-                className={`text-sm ${
-                  verificationPending ? 'text-amber-800' : 'text-red-700'
-                }`}
-              >
-                {error}
-              </p>
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-500" />
+              <p className="text-sm text-red-700">{error}</p>
             </motion.div>
           )}
 
-          <AnimatePresence mode="wait">
-            {/* STEP 1: PATIENT DETAILS */}
-            {step === 'details' && (
-              <motion.div
-                key="step-details"
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -10 }}
-              >
-                <h2 className="text-2xl font-display font-bold text-ink-800 mb-1">Create your profile</h2>
-                <p className="text-ink-500 text-sm mb-6">Enter your details to initiate digital patient registration</p>
+          <div>
+            <h2 className="text-2xl font-display font-bold text-ink-800 mb-1">Create your free profile</h2>
+            <p className="text-ink-500 text-sm mb-6">Enter your details to access your patient dashboard immediately</p>
 
-                <form onSubmit={handleProceedToPayment} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-4">
                   {fields.map(({ key, label, type, placeholder, Icon, autoComplete }) => (
                     <div key={key} className="space-y-1.5">
                       <label className="text-sm font-semibold text-ink-600">{label}</label>
@@ -562,22 +286,6 @@ export default function RegisterPage() {
                     </div>
                   )}
 
-                  {/* Profile Fee Notice Banner */}
-                  <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border border-emerald-200/90 rounded-2xl p-3.5 flex items-center justify-between shadow-sm">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white font-extrabold text-base flex items-center justify-center shadow-sm shrink-0">
-                        ₹10
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold text-emerald-950 uppercase tracking-wide">One-Time Profile Making Charge</p>
-                        <p className="text-[11.5px] text-emerald-700 font-medium">Payable next before activating your health profile</p>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-200/70 text-emerald-800 px-2 py-0.5 rounded-full shrink-0">
-                      ₹10
-                    </span>
-                  </div>
-
                   <div className="flex items-start pt-1 pb-2">
                     <input
                       id="terms"
@@ -601,119 +309,23 @@ export default function RegisterPage() {
 
                   <motion.button
                     type="submit"
-                    whileTap={{ scale: 0.98 }}
-                    className="btn-primary w-full flex items-center justify-center gap-2 py-3.5 mt-2 text-sm font-bold shadow-glow-indigo"
-                  >
-                    Proceed to Profile Fee (₹10) <ArrowRight className="w-4 h-4" />
-                  </motion.button>
-                </form>
-              </motion.div>
-            )}
-
-            {/* STEP 2: ONE-TIME PROFILE CHARGE PAYMENT */}
-            {step === 'payment' && (
-              <motion.div
-                key="step-payment"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 20 }}
-                className="space-y-5"
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-2xl font-display font-bold text-ink-800">Profile Making Charge</h2>
-                    <p className="text-ink-500 text-xs mt-0.5">One-time registration fee to activate digital patient profile</p>
-                  </div>
-                  <button
-                    onClick={() => setStep('details')}
-                    className="text-xs font-bold text-ink-500 hover:text-ink-800 flex items-center gap-1 bg-ink-100 hover:bg-ink-200 px-3 py-1.5 rounded-lg transition-colors"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" /> Back
-                  </button>
-                </div>
-
-                {/* Profile Summary Card */}
-                <div className="bg-white border border-ink-100 rounded-2xl p-4 shadow-sm space-y-2.5">
-                  <div className="flex items-center justify-between text-xs pb-2 border-b border-ink-100">
-                    <span className="text-ink-400">Patient Name</span>
-                    <span className="text-ink-800 font-bold">{formData.name}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs pb-2 border-b border-ink-100">
-                    <span className="text-ink-400">Mobile Number</span>
-                    <span className="text-ink-800 font-bold">+91 {formData.mobile}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs pb-2 border-b border-ink-100">
-                    <span className="text-ink-400">Profile Registration Fee</span>
-                    <span className="text-ink-800 font-bold">₹10.00</span>
-                  </div>
-                  <div className="flex items-center justify-between text-sm pt-1">
-                    <span className="text-ink-700 font-extrabold">Total Amount to Pay</span>
-                    <span className="text-emerald-600 font-black text-lg">₹10</span>
-                  </div>
-                </div>
-
-                {/* Secure PayU Checkout Information */}
-                <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl p-5 space-y-3">
-                  <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm">
-                    <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                    Secure payment powered by PayU
-                  </div>
-                  <p className="text-xs text-emerald-900 leading-relaxed">
-                    Continue to PayU's secure checkout to pay the one-time ₹10 registration fee.
-                    Available payment methods will be displayed by PayU.
-                  </p>
-                  <p className="text-[11px] text-emerald-800 font-medium">
-                    Your patient account will be activated after the payment is verified by ICH Meds.
-                  </p>
-                </div>
-                {/* Final Confirmation Action */}
-                {verificationPending ? (
-                  <div className="space-y-3">
-                    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 leading-relaxed">
-                      <strong>Payment Verification Pending:</strong> Your previous payment attempt is being reconciled with PayU. Please do not submit another ₹10 payment until verification finishes.
-                    </div>
-                    <motion.button
-                      type="button"
-                      onClick={handleCheckPendingStatus}
-                      disabled={isLoading}
-                      whileTap={{ scale: 0.98 }}
-                      className="w-full py-4 bg-amber-600 hover:bg-amber-700 text-white font-extrabold rounded-2xl shadow-lg flex items-center justify-center gap-2 text-sm transition-all disabled:opacity-50"
-                    >
-                      {isLoading ? (
-                        <>
-                          <Loader2 className="w-5 h-5 animate-spin" />
-                          Checking Status with PayU...
-                        </>
-                      ) : (
-                        <>
-                          <ShieldCheck className="w-5 h-5" /> Check Payment Status
-                        </>
-                      )}
-                    </motion.button>
-                  </div>
-                ) : (
-                  <motion.button
-                    type="button"
-                    onClick={handleCompletePaymentAndRegister}
                     disabled={isLoading}
                     whileTap={{ scale: 0.98 }}
-                    className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-2xl shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 text-sm transition-all disabled:opacity-50"
+                    className="btn-primary w-full flex items-center justify-center gap-2 py-3.5 mt-2 text-sm font-bold shadow-glow-indigo disabled:opacity-50"
                   >
                     {isLoading ? (
                       <>
-                        <Loader2 className="w-5 h-5 animate-spin" />
-                        Verifying ₹10 Payment & Creating Profile...
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Creating Free Account...
                       </>
                     ) : (
                       <>
-                        <ShieldCheck className="w-5 h-5" /> Pay ₹10 & Activate My Profile
+                        Create Free Account <ArrowRight className="w-4 h-4" />
                       </>
                     )}
                   </motion.button>
-                )}
-              </motion.div>
-            )}
-          </AnimatePresence>
+                </form>
+              </div>
 
           <div className="mt-8 text-center text-[15px] text-ink-500">
             Already have an account?{' '}

@@ -67,9 +67,15 @@ router.post('/register', authIpLimiter, authAccountLimiter, async (req: Request,
     // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Create patient (registrationPaymentStatus defaults to PENDING)
+    // Create patient with immediate active access (registration is free)
     const patient = await prisma.patient.create({
-      data: { name, email, phone, passwordHash: hashedPassword },
+      data: {
+        name,
+        email,
+        phone,
+        passwordHash: hashedPassword,
+        registrationPaymentStatus: 'PAID',
+      },
       select: {
         id: true,
         name: true,
@@ -80,12 +86,11 @@ router.post('/register', authIpLimiter, authAccountLimiter, async (req: Request,
       },
     });
 
-    // Issue only a scoped registration token (cannot access dashboard/protected APIs until ₹10 payment is verified)
-    const registrationToken = signRegistrationToken(patient.id);
+    const token = signToken(patient.id);
 
     res.status(201).json({
-      paymentRequired: true,
-      registrationToken,
+      paymentRequired: false,
+      token,
       patient,
     });
   } catch (error) {
@@ -127,18 +132,6 @@ const password = req.body.password;
     }
 
     const { passwordHash: _pw, ...patientData } = patient;
-
-    if (patient.registrationPaymentStatus !== 'PAID') {
-      const registrationToken = signRegistrationToken(patient.id);
-      res.status(403).json({
-        error: 'Please complete the ₹10 registration payment to activate your account.',
-        code: 'REGISTRATION_PAYMENT_REQUIRED',
-        paymentRequired: true,
-        registrationToken,
-        patient: patientData,
-      });
-      return;
-    }
 
     const token = signToken(patient.id);
 

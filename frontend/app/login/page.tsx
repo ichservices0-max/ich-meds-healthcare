@@ -1,176 +1,26 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
 import { motion } from 'framer-motion'
-import { Mail, Lock, Eye, EyeOff, Loader2, AlertCircle, Quote, ShieldCheck } from 'lucide-react'
+import { Mail, Lock, Eye, EyeOff, Loader2, AlertCircle, Quote } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
-import api from '@/lib/api'
-
-function isValidJwtToken(token: unknown): token is string {
-  return typeof token === 'string' && token.split('.').length === 3 && token.length > 20
-}
-
-function removeStalePayUForms() {
-  if (typeof document === 'undefined') return
-  document.querySelectorAll('form[data-payu-checkout="true"]').forEach((el) => el.remove())
-}
-
-function submitFreshPayUForm(paymentUrl: string, fields: Record<string, unknown>) {
-  removeStalePayUForms()
-  const form = document.createElement('form')
-  form.method = 'POST'
-  form.action = paymentUrl
-  form.setAttribute('data-payu-checkout', 'true')
-  Object.entries(fields).forEach(([name, value]) => {
-    if (value === null || value === undefined) return
-    const input = document.createElement('input')
-    input.type = 'hidden'
-    input.name = name
-    input.value = String(value)
-    form.appendChild(input)
-  })
-  document.body.appendChild(form)
-  form.submit()
-}
 
 export default function LoginPage() {
   const router = useRouter()
-  const { login, completeLoginWithToken } = useAuth()
+  const { login } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
-  const [statusNotice, setStatusNotice] = useState('')
-  const [pendingRegToken, setPendingRegToken] = useState<string | null>(null)
-  const [verificationPending, setVerificationPending] = useState(false)
-  const actionInFlightRef = useRef(false)
-
-  useEffect(() => {
-    const handlePageShow = (event: PageTransitionEvent) => {
-      removeStalePayUForms()
-      if (event.persisted) {
-        actionInFlightRef.current = false
-        setIsLoading(false)
-      }
-    }
-    window.addEventListener('pageshow', handlePageShow)
-    return () => window.removeEventListener('pageshow', handlePageShow)
-  }, [])
-
-  async function handleCheckPendingStatus() {
-    if (!pendingRegToken || actionInFlightRef.current || isLoading) return
-    actionInFlightRef.current = true
-    setIsLoading(true)
-    setError('')
-    setStatusNotice('')
-    let navigating = false
-
-    try {
-      const res = await api.post(
-        '/registration-payment/check-status',
-        {},
-        { headers: { Authorization: `Bearer ${pendingRegToken}` } }
-      )
-      const data = res.data
-
-      if (data?.status === 'PAID' && isValidJwtToken(data?.token)) {
-        completeLoginWithToken(data.token)
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('ICH Meds_reg_token')
-        }
-        navigating = true
-        router.push('/dashboard')
-        return
-      }
-
-      if (data?.status === 'FAILED' || data?.status === 'NOT_STARTED') {
-        setVerificationPending(false)
-        setStatusNotice('PayU confirmed the earlier attempt was not captured. You can now safely complete the ₹10 payment.')
-        return
-      }
-
-      setVerificationPending(true)
-      setStatusNotice(data?.message || 'Payment verification with PayU is still pending. Please check again shortly.')
-    } catch (err: any) {
-      if (err?.response?.data?.verificationPending) {
-        setVerificationPending(true)
-      }
-      setError(err?.response?.data?.error || 'Could not verify payment status right now. Please try again shortly.')
-    } finally {
-      if (!navigating) {
-        actionInFlightRef.current = false
-        setIsLoading(false)
-      }
-    }
-  }
-
-  async function handlePayPendingRegistration() {
-    if (!pendingRegToken || actionInFlightRef.current || isLoading || verificationPending) return
-    actionInFlightRef.current = true
-    setIsLoading(true)
-    setError('')
-    setStatusNotice('')
-    let navigatingAway = false
-
-    try {
-      const res = await api.post(
-        '/registration-payment/create-registration-payment',
-        {},
-        { headers: { Authorization: `Bearer ${pendingRegToken}` } }
-      )
-      const data = res.data
-      if (data.alreadyPaid) {
-        if (data.status === 'PAID' && isValidJwtToken(data.token)) {
-          completeLoginWithToken(data.token)
-          if (typeof window !== 'undefined') {
-            localStorage.removeItem('ICH Meds_reg_token')
-          }
-          navigatingAway = true
-          router.push('/dashboard')
-          return
-        }
-        await login(email, password)
-        navigatingAway = true
-        router.push('/dashboard')
-        return
-      }
-      if (
-        data.paymentUrl &&
-        data.fields &&
-        typeof data.fields === 'object' &&
-        (data.fields as Record<string, unknown>).txnid &&
-        (data.fields as Record<string, unknown>).hash
-      ) {
-        navigatingAway = true
-        submitFreshPayUForm(data.paymentUrl, data.fields as Record<string, unknown>)
-      } else {
-        setError('Could not initiate registration payment.')
-      }
-    } catch (err: any) {
-      if (err?.response?.data?.verificationPending) {
-        setVerificationPending(true)
-      }
-      setError(err?.response?.data?.error || 'Could not initiate registration payment.')
-    } finally {
-      if (!navigatingAway) {
-        actionInFlightRef.current = false
-        setIsLoading(false)
-      }
-    }
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (actionInFlightRef.current || isLoading) return
-    actionInFlightRef.current = true
+    if (isLoading) return
     setError('')
-    setStatusNotice('')
-    setPendingRegToken(null)
-    setVerificationPending(false)
     setIsLoading(true)
     let navigating = false
 
@@ -180,18 +30,7 @@ export default function LoginPage() {
       router.push('/dashboard')
     } catch (err: unknown) {
       const errObj = err as {
-        response?: { status?: number; data?: { message?: string; error?: string; code?: string; registrationToken?: string } }
-      }
-      if (
-        errObj?.response?.status === 403 &&
-        errObj?.response?.data?.code === 'REGISTRATION_PAYMENT_REQUIRED' &&
-        errObj?.response?.data?.registrationToken
-      ) {
-        const regTok = errObj.response.data.registrationToken
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('ICH Meds_reg_token', regTok)
-        }
-        setPendingRegToken(regTok)
+        response?: { status?: number; data?: { message?: string; error?: string } }
       }
       const message =
         errObj?.response?.data?.message ||
@@ -200,7 +39,6 @@ export default function LoginPage() {
       setError(message)
     } finally {
       if (!navigating) {
-        actionInFlightRef.current = false
         setIsLoading(false)
       }
     }
@@ -275,71 +113,15 @@ export default function LoginPage() {
             <p className="text-ink-400 text-sm mb-8">Sign in to your account to continue</p>
           </motion.div>
 
-          {/* Status / Error message */}
-          {(error || statusNotice) && (
+          {/* Error message */}
+          {error && (
             <motion.div
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
-              className={`mb-6 space-y-3 rounded-xl px-4 py-3 border ${
-                verificationPending
-                  ? 'bg-amber-50 border-amber-200'
-                  : error
-                    ? 'bg-red-50 border-red-100'
-                    : 'bg-emerald-50 border-emerald-200'
-              }`}
+              className="mb-6 flex items-start gap-2 rounded-xl px-4 py-3 border bg-red-50 border-red-100"
             >
-              <div className="flex items-start gap-2">
-                <AlertCircle
-                  className={`w-5 h-5 shrink-0 mt-0.5 ${
-                    verificationPending
-                      ? 'text-amber-600'
-                      : error
-                        ? 'text-red-500'
-                        : 'text-emerald-600'
-                  }`}
-                />
-                <p
-                  className={`text-sm ${
-                    verificationPending
-                      ? 'text-amber-800'
-                      : error
-                        ? 'text-red-700'
-                        : 'text-emerald-800'
-                  }`}
-                >
-                  {error || statusNotice}
-                </p>
-              </div>
-              {pendingRegToken && verificationPending && (
-                <button
-                  type="button"
-                  onClick={handleCheckPendingStatus}
-                  disabled={isLoading}
-                  className="w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-                >
-                  <ShieldCheck className="w-4 h-4" /> Check Payment Status with PayU
-                </button>
-              )}
-              {pendingRegToken && !verificationPending && (
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={handlePayPendingRegistration}
-                    disabled={isLoading}
-                    className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-                  >
-                    <ShieldCheck className="w-4 h-4" /> Complete ₹10 Registration Payment
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCheckPendingStatus}
-                    disabled={isLoading}
-                    className="w-full py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-                  >
-                    Check Previous Payment Status
-                  </button>
-                </div>
-              )}
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-500" />
+              <p className="text-sm text-red-700">{error}</p>
             </motion.div>
           )}
 

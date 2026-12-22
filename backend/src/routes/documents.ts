@@ -55,7 +55,6 @@ const authenticateDocumentUser = async (
       where: { id: decoded.id },
       select: {
         id: true,
-        registrationPaymentStatus: true,
         isBlocked: true,
         deletedAt: true,
       },
@@ -66,10 +65,6 @@ const authenticateDocumentUser = async (
     }
     if (patient.isBlocked) {
       res.status(403).json({ error: 'Your account has been blocked by an administrator.' });
-      return null;
-    }
-    if (patient.registrationPaymentStatus !== 'PAID') {
-      res.status(403).json({ error: 'Registration payment required.' });
       return null;
     }
     return { id: patient.id, role: 'patient' };

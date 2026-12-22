@@ -44,7 +44,6 @@ api.interceptors.response.use(
   (error: AxiosError) => {
     if (typeof window !== 'undefined') {
       const status = error.response?.status
-      const errCode = (error.response?.data as { code?: string } | undefined)?.code
       const path = window.location.pathname
       const skipRedirect =
         path === '/login' ||
@@ -53,10 +52,7 @@ api.interceptors.response.use(
         path.startsWith('/admin') ||
         path.startsWith('/payment')
 
-      if (
-        !skipRedirect &&
-        (status === 401 || (status === 403 && errCode === 'REGISTRATION_PAYMENT_REQUIRED'))
-      ) {
+      if (!skipRedirect && status === 401) {
         removeToken()
         window.location.href = '/login'
       }

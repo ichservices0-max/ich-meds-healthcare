@@ -70,14 +70,15 @@ describe('Auth, Security & PayU Sandbox Registration Tests', () => {
     global.fetch = originalFetch;
   });
 
-  it('POST /api/auth/register does NOT issue a login JWT; issues scoped registrationToken only', async () => {
+  it('POST /api/auth/register issues a full patient JWT immediately without paymentRequired', async () => {
     (prisma.patient.findUnique as jest.Mock).mockResolvedValue(null);
     (prisma.patient.create as jest.Mock).mockResolvedValue({
       id: 'pat_new_1',
       name: 'Rohan Kumar',
       email: 'rohan@example.com',
       phone: '9876543210',
-      registrationPaymentStatus: 'PENDING',
+      whatsappConsent: false,
+      registrationPaymentStatus: 'PAID',
       createdAt: new Date(),
     });
 
@@ -89,24 +90,30 @@ describe('Auth, Security & PayU Sandbox Registration Tests', () => {
     });
 
     expect(res.status).toBe(201);
-    expect(res.body.token).toBeUndefined();
-    expect(res.body.paymentRequired).toBe(true);
-    expect(res.body.registrationToken).toBeDefined();
+    expect(res.body.paymentRequired).toBe(false);
+    expect(res.body.registrationToken).toBeUndefined();
+    expect(res.body.token).toBeDefined();
 
-    const decoded = jwt.verify(res.body.registrationToken, process.env.JWT_SECRET!) as any;
-    expect(decoded.role).toBe('registration');
+    const decoded = jwt.verify(res.body.token, process.env.JWT_SECRET!) as any;
+    expect(decoded.role).toBe('patient');
+    expect(decoded.id).toBe('pat_new_1');
 
-    // Scoped registrationToken MUST be rejected on protected patient routes
+    // Returned patient JWT MUST work immediately on protected patient routes
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValueOnce({
+      id: 'pat_new_1',
+      isBlocked: false,
+      deletedAt: null,
+    });
     const protectedRes = await request(app)
       .get('/api/protected-test')
-      .set('Authorization', `Bearer ${res.body.registrationToken}`);
-    expect(protectedRes.status).toBe(403);
+      .set('Authorization', `Bearer ${res.body.token}`);
+    expect(protectedRes.status).toBe(200);
   });
 
-  it('POST /api/auth/login blocks unpaid PENDING patients and allows PAID existing patients', async () => {
+  it('POST /api/auth/login allows both legacy PENDING and PAID patients without payment gating', async () => {
     const hash = await bcrypt.hash('password123', 10);
 
-    // 1. Unpaid patient
+    // 1. Legacy unpaid patient can now log in directly
     (prisma.patient.findUnique as jest.Mock).mockResolvedValueOnce({
       id: 'pat_unpaid',
       name: 'Unpaid User',
@@ -120,10 +127,8 @@ describe('Auth, Security & PayU Sandbox Registration Tests', () => {
       email: 'unpaid@example.com',
       password: 'password123',
     });
-    expect(unpaidRes.status).toBe(403);
-    expect(unpaidRes.body.token).toBeUndefined();
-    expect(unpaidRes.body.code).toBe('REGISTRATION_PAYMENT_REQUIRED');
-    expect(unpaidRes.body.registrationToken).toBeDefined();
+    expect(unpaidRes.status).toBe(200);
+    expect(unpaidRes.body.token).toBeDefined();
 
     // 2. Existing PAID patient
     (prisma.patient.findUnique as jest.Mock).mockResolvedValueOnce({
@@ -673,24 +678,26 @@ describe('Auth, Security & PayU Sandbox Registration Tests', () => {
     expect(prisma.registrationPayment.update).not.toHaveBeenCalled();
   });
 
-  it('Blocks unpaid PENDING patient access on protected routes even if holding a role=patient JWT', async () => {
-    const unpaidPatientJwt = jwt.sign(
+  it('Allows legacy PENDING patient access on protected routes when holding a valid patient JWT (while still blocking blocked accounts)', async () => {
+    const legacyPatientJwt = jwt.sign(
       { id: 'pat_still_pending', role: 'patient' },
       process.env.JWT_SECRET!,
       { expiresIn: '7d' },
     );
 
-    (prisma.patient.findUnique as jest.Mock).mockResolvedValue({
+    (prisma.patient.findUnique as jest.Mock).mockResolvedValueOnce({
       id: 'pat_still_pending',
       registrationPaymentStatus: 'PENDING',
+      isBlocked: false,
+      deletedAt: null,
     });
 
     const res = await request(app)
       .get('/api/protected-test')
-      .set('Authorization', `Bearer ${unpaidPatientJwt}`);
+      .set('Authorization', `Bearer ${legacyPatientJwt}`);
 
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe('REGISTRATION_PAYMENT_REQUIRED');
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
   });
 
   it('Rejects /r/s callback with invalid reverse hash without updating payment or patient', async () => {

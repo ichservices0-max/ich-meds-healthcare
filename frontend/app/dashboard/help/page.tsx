@@ -51,10 +51,10 @@ const FAQS: FAQ[] = [
   },
   {
     id: 'f6',
-    category: 'Payments',
-    question: 'How does the ₹10 registration payment work?',
+    category: 'Account',
+    question: 'Is patient registration free?',
     answer:
-      'New patient accounts require a one-time ₹10 Profile Making Charge processed through PayU before activating dashboard and booking access. Supported payment methods are provided on the PayU checkout page.',
+      'Yes. Creating a patient account on ICH Meds is completely free, and you can access your dashboard and book appointments immediately after registering.',
   },
 ]
 

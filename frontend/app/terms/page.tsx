@@ -49,9 +49,9 @@ export default function TermsPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-lg font-bold text-ink-800">4. Patient Profile Making Charge</h2>
+          <h2 className="text-lg font-bold text-ink-800">4. Account Registration</h2>
           <p className="text-sm text-ink-600">
-            Patient account activation requires a one-time ₹10 Profile Making Charge processed through PayU. Access to patient dashboard features and appointment booking is enabled only after server-side payment verification succeeds.
+            Creating a patient or doctor account on {LEGAL_CONFIG.appName} is free of charge. Patient accounts gain immediate access to the patient dashboard upon registration, while doctor accounts remain subject to administrative verification and approval.
           </p>
         </section>
 

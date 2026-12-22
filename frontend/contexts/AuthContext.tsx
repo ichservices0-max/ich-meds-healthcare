@@ -11,7 +11,7 @@ interface AuthContextValue {
   isLoading: boolean
   isAuthenticated: boolean
   login: (email: string, password: string) => Promise<void>
-  register: (data: RegisterData) => Promise<{ registrationToken?: string; patient?: any }>
+  register: (data: RegisterData) => Promise<{ token?: string; registrationToken?: string; patient?: any }>
   completeLoginWithToken: (newToken: string) => void
   logout: () => void
   refreshUser: () => void
@@ -81,12 +81,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const register = useCallback(async (data: RegisterData) => {
     const response = await authApi.register(data)
-    const { registrationToken, patient: createdPatient } = response.data as any
-    // Never issue or store a dashboard JWT before ₹10 registration payment is verified
-    if (registrationToken && typeof window !== 'undefined') {
+    const { token: newToken, registrationToken, patient: createdPatient } = response.data as any
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('ICH Meds_reg_token')
+    }
+    if (newToken) {
+      setToken(newToken)
+      const decodedUser = getUser()
+      if (decodedUser) {
+        setUser(decodedUser)
+        setPatient(decodedUser)
+      } else if (createdPatient) {
+        setPatient(createdPatient as JWTPayload)
+      }
+      setTokenState(newToken)
+    } else if (registrationToken && typeof window !== 'undefined') {
       localStorage.setItem('ICH Meds_reg_token', registrationToken)
     }
-    return { registrationToken, patient: createdPatient }
+    return { token: newToken, registrationToken, patient: createdPatient }
   }, [])
 
   const logout = useCallback(() => {
